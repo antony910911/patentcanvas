@@ -32,7 +32,7 @@ export async function unzipXlsx(buffer:ArrayBuffer):Promise<Map<string,string>>{
  return out;
 }
 function doc(text:string|undefined){if(!text)throw Error('XLSX 缺少必要 XML');if(/<!DOCTYPE|<!ENTITY/i.test(text))throw Error('不支援 XML DTD');const d=new DOMParser().parseFromString(text,'application/xml');if(d.getElementsByTagName('parsererror').length)throw Error('XLSX XML 格式錯誤');return d;}
-const els=(parent:Document|Element,name:string)=>Array.from(parent.getElementsByTagNameNS('*',name));
+const els=(parent:Document|Element,name:string):Element[]=>Array.from(parent.getElementsByTagName('*')).filter(e=>(e.localName||e.tagName.split(':').pop()||'').toLowerCase()===name.toLowerCase()||e.tagName.split(':').pop()?.toLowerCase()===name.toLowerCase());
 const texts=(e:Element)=>els(e,'t').map(x=>x.textContent??'').join('');
 const col=(ref:string)=>{const m=/^([A-Z]+)[0-9]+$/.exec(ref);if(!m)return -1;return [...m[1]].reduce((n,c)=>n*26+c.charCodeAt(0)-64,0)-1;};
 const normalize=(v:string)=>v.toLowerCase().replace(/[\s_\-／/()（）]+/g,'');
