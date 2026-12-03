@@ -14,6 +14,9 @@ export const TASK_LABEL: Record<AITask, string> = {
   propose_questions: '提出研究問題',
   follow_up: '提出追問',
   review_question: '檢查問題',
+  patent_keywords: '專利檢索式',
+  patent_taxonomy: '專利分類字典',
+  patent_classify: '專利特徵分類',
 };
 
 export interface HandoffRequest {

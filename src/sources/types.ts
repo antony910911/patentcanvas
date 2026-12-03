@@ -5,6 +5,7 @@ export interface SearchQuery {
   terms: string[];
   filters: SearchFilters;
   limit?: number;
+  preserveDocuments?: boolean;
 }
 
 /** 搜尋結果：尚未寫入資料庫的文獻與段落 */

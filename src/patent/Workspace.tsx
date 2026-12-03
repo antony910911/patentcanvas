@@ -1,0 +1,165 @@
+import { useLiveQuery } from 'dexie-react-hooks';
+import { useState } from 'react';
+import { db } from '../db/db';
+import { addToPool, poolChunks, updateProject } from '../db/repo';
+import type { Project, Paper, SearchFilters, Chunk } from '../domain/types';
+import { uid } from '../domain/types';
+import { getActiveProvider } from '../ai/registry';
+import { validateKeywords } from '../ai/validate';
+import { runAI } from '../services/ai';
+import { runSearch } from '../services/searchService';
+import { fetchFullTextForPaper } from '../services/fulltextService';
+import { epoSource, espacenetUrl } from '../sources/epo';
+import { download, useToast } from '../components/ui';
+import { dimensions, dimensionNames, axisNames, emptyWorkspace, reviewFor, publicationKey, familyKey, reviseTaxonomy, validateTaxonomy, validateTags, matrix, labels, csv } from './model';
+import type { Axis, Dimension, Taxon, PatentWorkspaceState, PatentReview } from './model';
+import './workspace.css';
+
+const tabs=['專利池','分類字典','技術白板','魚骨圖','矩陣分析','競爭者與趨勢','布局策略','報告輸出'] as const;
+type Tab=typeof tabs[number];
+const relevanceNames={pending:'待審',included:'納入',excluded:'排除'};
+const stageNames={title:'標題初審',abstract:'摘要複審',claims:'請求項細審'};
+const patentSource={...epoSource,search:(q:Parameters<typeof epoSource.search>[0])=>epoSource.search({...q,preserveDocuments:true})};
+const axes=Object.keys(axisNames) as Axis[];
+const md=(s:string)=>s.replace(/[\r\n]+/g,' ').replaceAll('|','\\|');
+
+export default function PatentWorkspace({project,onSettings,onResearch}:{project:Project;onSettings:()=>void;onResearch:()=>void}){
+  const toast=useToast();
+  const provider=getActiveProvider();
+  const s=project.patentWorkspace??emptyWorkspace();
+  const data=useLiveQuery(()=>poolChunks(project.id,project.currentPoolVersion),[project.id,project.currentPoolVersion]);
+  const runs=useLiveQuery(()=>db.searchRuns.where('projectId').equals(project.id).toArray(),[project.id])??[];
+  const papers=(data?.papers??[]).filter(p=>!!p.patent);
+  const included=papers.filter(p=>reviewFor(s,p.id).relevance==='included');
+  const [tab,setTab]=useState<Tab>('專利池');
+  const [topic,setTopic]=useState(project.topic||project.name);
+  const [query,setQuery]=useState('');
+  const [limit,setLimit]=useState(100);
+  const [yearFrom,setYearFrom]=useState('');
+  const [yearTo,setYearTo]=useState('');
+  const [busy,setBusy]=useState('');
+  const [filter,setFilter]=useState('');
+  const [relevance,setRelevance]=useState<'all'|PatentReview['relevance']>('all');
+  const [selected,setSelected]=useState<string|null>(null);
+  const [row,setRow]=useState<Axis>('technology');
+  const [col,setCol]=useState<Axis>('effect');
+  const [unit,setUnit]=useState<'family'|'document'>('family');
+  const [confirmed,setConfirmed]=useState(true);
+  const [cell,setCell]=useState<{title:string;ids:string[]}|null>(null);
+  const [newName,setNewName]=useState('');
+  const [newDim,setNewDim]=useState<Dimension>('technology');
+  const [parent,setParent]=useState('');
+  const [newTaxonEdit,setNewTaxonEdit]=useState<string|null>(null);
+  const [compare,setCompare]=useState<string[]>([]);
+  const [legalStatus,setLegalStatus]=useState('');
+  const [legalSource,setLegalSource]=useState('');
+  const selectedPaper=papers.find(p=>p.id===selected);
+  const current=selectedPaper?reviewFor(s,selectedPaper.id):null;
+  const chunks=(id:string)=>data?.chunks.filter(c=>c.paperId===id)??[];
+  const filtered=papers.filter(p=>{
+    const r=reviewFor(s,p.id);
+    return (relevance==='all'||r.relevance===relevance)&&(!filter||[publicationKey(p),p.title,r.normalizedTitle,p.abstract,...(p.patent?.applicants??[])].join(' ').toLowerCase().includes(filter.toLowerCase()));
+  });
+  const stats=matrix(included,s,row,col,unit,confirmed);
+  const show=(title:string,list:Paper[])=>{setCell({title,ids:list.map(p=>p.id)});};
+  const save=async(fn:(v:PatentWorkspaceState)=>PatentWorkspaceState)=>{
+    await db.transaction('rw',db.projects,async()=>{
+      const latest=await db.projects.get(project.id);if(!latest)throw Error('專案不存在');
+      await db.projects.update(project.id,{patentWorkspace:fn(latest.patentWorkspace??emptyWorkspace()),updatedAt:Date.now()});
+    });
+  };
+  const patchReview=(id:string,patch:Partial<PatentReview>)=>save(v=>({...v,reviews:{...v.reviews,[id]:{...reviewFor(v,id),...patch}}}));
+  const doTask=async(label:string,fn:()=>Promise<void>)=>{
+    if(busy)return;
+    setBusy(label);
+    try{await fn();}catch(e){toast((e as Error).message,true);}finally{setBusy('');}
+  };
+  const suggest=()=>doTask('產生檢索式',async()=>{
+    const r=await runAI(provider,project.id,{task:'patent_keywords',input:{topic},validate:validateKeywords});
+    setQuery(r.data.booleanQuery);await updateProject(project.id,{topic});toast('請人工確認布林檢索式後執行');
+  });
+  const search=()=>doTask('EPO 檢索中',async()=>{
+    if(!query.trim())throw Error('請輸入英文布林檢索式');
+    const from=yearFrom?Number(yearFrom):null,to=yearTo?Number(yearTo):null;
+    if((from!==null&&(!Number.isInteger(from)||from<1800))||(to!==null&&(!Number.isInteger(to)||to<1800))||(from!==null&&to!==null&&from>to))throw Error('年份範圍錯誤');
+    const filters:SearchFilters={yearFrom:from,yearTo:to,studyTypes:[],include:'',exclude:''};
+    await updateProject(project.id,{topic});
+    const result=await runSearch(patentSource,project.id,topic,{booleanQuery:query,concepts:[],synonyms:[],mesh:[]},filters,Math.max(1,Math.min(2000,Math.floor(limit)||100)));
+    await addToPool(project.id,result.paperIds);
+    toast('本次取得 '+result.paperIds.length+' 筆公開文件；EPO 命中 '+(result.totals.epo??'未知')+' 筆，家族成員可能不完整');
+  });
+  const propose=()=>doTask('建立分類字典',async()=>{
+    if(!papers.length)throw Error('請先建立專利池');
+    const sample=(included.length?included:papers).slice(0,30);
+    const result=await runAI(provider,project.id,{task:'patent_taxonomy',input:{topic,patents:sample.map(p=>({publication:publicationKey(p),title:p.title,abstract:p.abstract.slice(0,1500),ipc:p.patent?.ipc??[],claims:chunks(p.id).filter(c=>c.section==='claims').slice(0,2).map(c=>c.text.slice(0,1200))}))},validate:validateTaxonomy});
+    await save(v=>reviseTaxonomy(v,result.data));toast('分類草案已建立，確認後才會批次分類');
+  });
+  const editTaxonomy=async(nodes:Taxon[])=>{await save(v=>reviseTaxonomy(v,nodes));};
+  const addNode=async()=>{
+    if(!newName.trim())return;
+    if(s.taxonomy.nodes.some(n=>n.dimension===newDim&&n.name===newName.trim()))return toast('同維度名稱已存在',true);
+    await editTaxonomy([...s.taxonomy.nodes,{id:uid(),dimension:newDim,name:newName.trim(),parentId:parent||null}]);
+    setNewName('');
+  };
+  const classify=(targets:Paper[])=>doTask('批次分類中',async()=>{
+    if(!s.taxonomy.approved)throw Error('請先核准分類字典');
+    if(provider.isMock)throw Error('請使用真實 AI 或轉交模式');
+    if(!targets.length)throw Error('沒有待分類專利；先納入相關專利');
+    const taxonomy=s.taxonomy;
+    let done=0;
+    for(const p of targets){
+      setBusy('分類 '+(done+1)+' / '+targets.length);
+      const cs=await db.chunks.where('paperId').equals(p.id).toArray();
+      if(!cs.length){done++;continue;}
+      const chosen=cs.filter(c=>c.section==='claims'||c.section==='abstract'||c.section==='other').slice(0,35);
+      const passages=chosen.map(c=>({chunkId:c.id,section:c.section,text:c.text.slice(0,4000)}));
+      const result=await runAI(provider,project.id,{task:'patent_classify',input:{topic,publication:publicationKey(p),title:p.title,taxonomy:taxonomy.nodes,passages},validate:(v)=>validateTags(v,taxonomy,chosen.map(c=>({...c,text:c.text.slice(0,4000)})))});
+      await save(v=>{
+        if(v.taxonomy.version!==taxonomy.version||!v.taxonomy.approved)throw Error('分類字典已變更，停止批次分類');
+        const old=reviewFor(v,p.id),keep=old.classificationVersion===taxonomy.version?old.tags.filter(t=>t.source==='manual'||t.confirmed):[];
+        return {...v,reviews:{...v.reviews,[p.id]:{...old,classificationVersion:taxonomy.version,tags:[...keep,...result.data.filter(t=>!keep.some(k=>k.taxonId===t.taxonId))]}}};
+      });
+      done++;
+    }
+    toast('已處理 '+done+' 筆；AI 建議仍需人工確認');
+  });
+  const manualTag=async(p:Paper,taxonId:string)=>{
+    if(!s.taxonomy.approved)return toast('請先核准分類字典',true);
+    await save(v=>{
+      const r=reviewFor(v,p.id);
+      const tags=r.classificationVersion===v.taxonomy.version?r.tags:[];
+      const old=tags.find(t=>t.taxonId===taxonId);
+      const next=old?(old.confirmed?tags.filter(t=>t.taxonId!==taxonId):tags.map(t=>t.taxonId===taxonId?{...t,confirmed:true}:t)):[...tags,{taxonId,chunkId:null,quote:'',confirmed:true,source:'manual' as const}];
+      return {...v,reviews:{...v.reviews,[p.id]:{...r,classificationVersion:v.taxonomy.version,tags:next}}};
+    });
+  };
+  const claims=(p:Paper)=>doTask('取得請求項',async()=>{const r=await fetchFullTextForPaper(p.id);toast(r.note);});
+  const renderRows=(list:Paper[])=> <div className="pc-table-wrap"><table className="pc-table"><thead><tr><th>關鍵</th><th>公開號／原始標題</th><th>申請人</th><th>審閱階段</th><th>相關性</th><th>分類</th></tr></thead><tbody>{list.map(p=>{
+    const r=reviewFor(s,p.id);return <tr key={p.id} className={selected===p.id?'pc-selected':''}><td><button className="btn ghost" disabled={!!busy} onClick={()=>void patchReview(p.id,{starred:!r.starred})}>{r.starred?'★':'☆'}</button></td><td><button className="linklike" onClick={()=>{setSelected(p.id);setLegalStatus(r.legal?.status??'');setLegalSource(r.legal?.source??'');}}>{publicationKey(p)}</button><div>{r.normalizedTitle||p.title}</div><small>{p.patent?.pubDate||'日期未知'} · {p.patent?.familyId?'家族 '+p.patent.familyId:'家族未知'}</small></td><td>{p.patent?.applicants.join('、')||'未知'}</td><td><select value={r.stage} disabled={!!busy} onChange={e=>void patchReview(p.id,{stage:e.target.value as PatentReview['stage']})}>{Object.entries(stageNames).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></td><td><select value={r.relevance} disabled={!!busy} onChange={e=>void patchReview(p.id,{relevance:e.target.value as PatentReview['relevance']})}>{Object.entries(relevanceNames).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></td><td>{r.classificationVersion===s.taxonomy.version?r.tags.filter(t=>t.confirmed).length+' 確認 / '+r.tags.length+' 建議':'未分類／待更新'}</td></tr>;
+  })}</tbody></table>{!list.length&&<p className="muted">沒有符合條件的專利。</p>}</div>;
+  const nodePapers=(n:Taxon)=>included.filter(p=>labels(p,s,n.dimension,confirmed).includes(n.name));
+  const renderTree=(nodes:Taxon[],parentId:string|null,depth=0):React.ReactNode=>nodes.filter(n=>n.parentId===parentId).map(n=><div key={n.id} style={{marginLeft:depth?14:0}} className="pc-tree-node"><button className="linklike" onClick={()=>show(n.name,nodePapers(n))}>{n.name} · {new Set(nodePapers(n).map(unit==='family'?familyKey:publicationKey)).size}</button> {tab==='分類字典'&&<><button className="btn ghost" disabled={!!busy} onClick={()=>{setNewTaxonEdit(n.id);setNewName(n.name);setNewDim(n.dimension);setParent(n.parentId??'');}}>編輯</button><button className="btn ghost" disabled={!!busy} onClick={()=>{if(window.confirm('移除此節點？子節點移到上一層；舊分類將保留在歷史版本。'))void editTaxonomy(s.taxonomy.nodes.filter(x=>x.id!==n.id).map(x=>x.parentId===n.id?{...x,parentId:n.parentId}:x));}}>移除</button></>}{renderTree(nodes,n.id,depth+1)}</div>);
+  const exportRows=()=>download('patent-pool.csv',csv([['Publication','Family ID','Title','Reviewed title','Applicant','Country','Publication date','Application date','Priority date','IPC','CPC','Review','Stage','Legal status','Legal source','Legal checked date','Taxonomy version','Confirmed labels','Evidence','Note'],...papers.map(p=>{const r=reviewFor(s,p.id);return [publicationKey(p),p.patent?.familyId??'',p.title,r.normalizedTitle??'',p.patent?.applicants.join('; ')??'',p.patent?.country??'',p.patent?.pubDate??'',p.patent?.applicationDate??'',p.patent?.priorityDate??'',p.patent?.ipc?.join('; ')??'',p.patent?.cpc?.join('; ')??'',relevanceNames[r.relevance],stageNames[r.stage],r.legal?.status??'未查核',r.legal?.source??'',r.legal?.checkedAt??'',r.classificationVersion??'',r.tags.filter(t=>t.confirmed).map(t=>s.taxonomy.nodes.find(n=>n.id===t.taxonId)?.name??t.taxonId).join('; '),r.tags.filter(t=>t.confirmed).map(t=>t.quote).join('; '),r.note];})]),'text/csv;charset=utf-8');
+  const exportMatrix=()=>download('patent-matrix.csv',csv([[axisNames[row]+' × '+axisNames[col]+' ('+unit+')',...stats.cols],...stats.rows.map(r=>[r,...stats.cols.map(c=>stats.count(r,c))])]),'text/csv;charset=utf-8');
+  const report=()=>download('patent-landscape.md',['# '+project.name,'','分析主題：'+topic,'','專利池 '+papers.length+' 份文件；納入 '+included.length+' 份文件；已知 EPO 家族加未知家族單份暫計 '+new Set(included.map(familyKey)).size+'。','分類字典 v'+s.taxonomy.version+'；'+(s.taxonomy.approved?'已核准':'未核准')+'；'+(confirmed?'僅人工確認標籤':'包含 AI 待確認標籤'),'','## 檢索策略',...runs.filter(r=>r.source==='epo').map(r=>'- '+new Date(r.ranAt).toISOString()+'：'+r.booleanQuery+'；'+r.resultPaperIds.length+' 筆；年份 '+(r.filters.yearFrom??'不限')+'–'+(r.filters.yearTo??'不限')),'','## '+axisNames[row]+' × '+axisNames[col],'統計單位：'+unit,'| '+['分類',...stats.cols.map(md)].join(' | ')+' |','| '+Array(stats.cols.length+1).fill('---').join(' | ')+' |',...stats.rows.map(r=>'| '+[md(r),...stats.cols.map(c=>stats.count(r,c))].join(' | ')+' |'),'','## 關鍵專利',...included.filter(p=>reviewFor(s,p.id).starred).map(p=>'- ['+publicationKey(p)+']('+espacenetUrl(p.patent!)+') '+p.title+'；'+reviewFor(s,p.id).note),'','## 分類字典',...s.taxonomy.nodes.map(n=>'- '+dimensionNames[n.dimension]+'：'+n.name),'','## 限制','搜尋僅涵蓋取得的公開文件，未完整擴充家族；未知家族按公開文件暫計。多標籤可跨多格，不可相加當總量。標題、摘要及請求項中的聲稱不等於實驗證明。法律狀態須回官方登記簿查核，低密度不等於可專利性或不侵權。近期申請可能未公開。'].join('\n'),'text/markdown;charset=utf-8');
+  const grouped=(axis:Axis)=>{const m=new Map<string,Paper[]>();for(const p of included)for(const k of labels(p,s,axis,confirmed)){m.set(k,[...(m.get(k)??[]),p]);}return [...m].map(([label,ps])=>({label,ps,n:new Set(ps.map(unit==='family'?familyKey:publicationKey)).size})).sort((a,b)=>b.n-a.n);};
+  const selectedChunks=selectedPaper?chunks(selectedPaper.id):[];
+  const validTags=current?.classificationVersion===s.taxonomy.version?current.tags:[];
+  return <div className="pc-workspace">
+    <header className="pc-header"><div><div className="pc-kicker">PATENT CANVAS / 專利布局分析</div><h1>{project.name}</h1><p className="muted">{topic} · EPO 公開文件 / 人工審閱與證據追溯</p></div><div className="pc-header-actions"><button className="btn" onClick={onResearch}>進入 RC 研究白板</button><button className="btn" onClick={onSettings}>AI／EPO 設定</button></div></header>
+    <div className="pc-kpis">{[['公開文件',papers.length],['家族（暫計）',new Set(papers.map(familyKey)).size],['納入',included.length],['待初審',papers.filter(p=>reviewFor(s,p.id).relevance==='pending').length],['分類字典','v'+s.taxonomy.version+' / '+s.taxonomy.nodes.length]].map(([k,v])=><div key={k}><small>{k}</small><strong>{v}</strong></div>)}</div>
+    <nav className="pc-tabs">{tabs.map(t=><button key={t} className={tab===t?'active':''} onClick={()=>{setTab(t);setCell(null);}}>{t}</button>)}</nav>
+    <div className="pc-info">分析以納入專利為準；未知家族按文件暫計。EPO 不是完整家族清冊；低密度不是可申請或不侵權的法律判斷。{busy&&<strong role="status">　{busy}</strong>}</div>
+    {tab==='專利池'&&<><section className="pc-panel"><h2>01 / 定義範圍與檢索</h2><label>研究標的<input value={topic} onChange={e=>setTopic(e.target.value)} disabled={!!busy}/></label><label>英文布林檢索式<textarea rows={3} value={query} onChange={e=>setQuery(e.target.value)} placeholder={'("anaerobic digestion" OR biogas) AND ("activated carbon" OR biochar)'} disabled={!!busy}/></label><div className="pc-formline"><label>公開年起<input type="number" value={yearFrom} onChange={e=>setYearFrom(e.target.value)} placeholder="不限"/></label><label>公開年迄<input type="number" value={yearTo} onChange={e=>setYearTo(e.target.value)} placeholder="不限"/></label><label>最多文件<input type="number" min={1} max={2000} value={limit} onChange={e=>setLimit(Number(e.target.value))}/></label><button className="btn" disabled={!!busy||!topic.trim()} onClick={()=>void suggest()}>AI 產生檢索式</button><button className="btn primary" disabled={!!busy||!query.trim()} onClick={()=>void search()}>搜尋 EPO 並加入專利池</button></div><p className="muted">使用 RC 的 EPO OPS 轉送服務；請先設定個人金鑰。最多取回 2,000 筆，需分段檢索與查核覆蓋率。</p><details><summary>檢索紀錄（{runs.filter(r=>r.source==='epo').length}）</summary>{runs.filter(r=>r.source==='epo').map(r=><p key={r.id}>{new Date(r.ranAt).toLocaleString()} · {r.booleanQuery} · {r.resultPaperIds.length} 筆</p>)}</details></section>
+      <section className="pc-panel"><h2>02 / 專利池逐輪審閱</h2><div className="pc-formline"><input value={filter} onChange={e=>setFilter(e.target.value)} placeholder="搜尋標題、公開號、申請人"/><select value={relevance} onChange={e=>setRelevance(e.target.value as typeof relevance)}><option value="all">所有相關性</option>{Object.entries(relevanceNames).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select><button className="btn" onClick={exportRows}>匯出 CSV</button></div>{renderRows(filtered)}</section></>}
+    {tab==='分類字典'&&<section className="pc-panel"><h2>03 / 分類字典 v{s.taxonomy.version}</h2><p className="muted">以初步專利建立共同分類；新增、移除或編輯後會建立新版本，舊標籤需重新審閱。分類版本不可混合統計。</p><div className="pc-formline"><button className="btn" disabled={!!busy||!papers.length} onClick={()=>void propose()}>AI 建立分類草案</button><button className="btn primary" disabled={!!busy||!s.taxonomy.nodes.length||s.taxonomy.approved} onClick={()=>void save(v=>({...v,taxonomy:{...v.taxonomy,approved:true}}))}>{s.taxonomy.approved?'已核准':'核准目前分類'}</button><button className="btn" disabled={!!busy||!s.taxonomy.approved} onClick={()=>void classify(included.filter(p=>reviewFor(s,p.id).classificationVersion!==s.taxonomy.version).slice(0,20))}>批次分類下一批（最多 20 筆）</button></div><div className="pc-formline"><select value={newDim} onChange={e=>{setNewDim(e.target.value as Dimension);setParent('');}} disabled={!!busy||!!newTaxonEdit}>{dimensions.map(d=><option key={d} value={d}>{dimensionNames[d]}</option>)}</select><input value={newName} onChange={e=>setNewName(e.target.value)} placeholder="分類名稱"/><select value={parent} onChange={e=>setParent(e.target.value)} disabled={!!newTaxonEdit}><option value="">根節點</option>{s.taxonomy.nodes.filter(n=>n.dimension===newDim).map(n=><option key={n.id} value={n.id}>{n.name}</option>)}</select><button className="btn" disabled={!!busy||!newName.trim()} onClick={()=>void(newTaxonEdit?(async()=>{if(s.taxonomy.nodes.some(n=>n.id!==newTaxonEdit&&n.dimension===newDim&&n.name===newName.trim()))return toast('分類名稱重複',true);await editTaxonomy(s.taxonomy.nodes.map(n=>n.id===newTaxonEdit?{...n,name:newName.trim()}:n));setNewTaxonEdit(null);setNewName('');})():addNode())}>{newTaxonEdit?'儲存名稱':'新增節點'}</button>{newTaxonEdit&&<button className="btn" onClick={()=>{setNewTaxonEdit(null);setNewName('');}}>取消</button>}</div><div className="pc-dim-grid">{dimensions.map(d=><article key={d}><h3>{dimensionNames[d]}</h3>{renderTree(s.taxonomy.nodes.filter(n=>n.dimension===d),null)}</article>)}</div><details><summary>分類歷史（{s.history.length} 個版本）</summary>{s.history.map(v=><p key={v.version}>v{v.version} · {v.nodes.length} 節點 · {new Date(v.at).toLocaleString()}</p>)}</details></section>}
+    {tab==='技術白板'&&<section className="pc-panel"><h2>04 / 專利技術特徵卡</h2><p className="muted">點選公開號檢閱與確認各項分類；可回 RC 研究白板提出問題並連結證據。</p><div className="pc-formline"><button className="btn" onClick={onResearch}>開啟可拖拉的研究問題白板</button><button className="btn" disabled={!!busy||!s.taxonomy.approved} onClick={()=>void classify(included.filter(p=>reviewFor(s,p.id).classificationVersion!==s.taxonomy.version).slice(0,20))}>AI 分類下一批</button></div><div className="pc-cards">{included.map(p=><article key={p.id}><button className="linklike" onClick={()=>setSelected(p.id)}>{publicationKey(p)}</button><h3>{reviewFor(s,p.id).normalizedTitle||p.title}</h3>{dimensions.map(d=><div key={d}><small>{dimensionNames[d]}</small><div>{labels(p,s,d,false).map(l=><span className="pc-tag" key={l}>{l}</span>)}</div></div>)}<button className="btn" onClick={()=>setSelected(p.id)}>審查與原文</button></article>)}</div></section>}
+    {tab==='魚骨圖'&&<section className="pc-panel"><h2>05 / 技術魚骨圖</h2><p className="muted">點選技術分支可回到對應的專利清單。每個節點只計算明確標註該節點的資料。</p><div className="pc-fish"><div className="pc-spine"/>{s.taxonomy.nodes.filter(n=>n.dimension==='technology'&&!n.parentId).map((n,i)=><div key={n.id} className={'pc-bone '+(i%2?'down':'up')}><button className="btn" onClick={()=>show(n.name,nodePapers(n))}>{n.name} · {new Set(nodePapers(n).map(unit==='family'?familyKey:publicationKey)).size}</button><div>{s.taxonomy.nodes.filter(c=>c.parentId===n.id).map(c=><button key={c.id} className="linklike" onClick={()=>show(c.name,nodePapers(c))}>{c.name}</button>)}</div></div>)}<strong className="pc-fishhead">{project.name}</strong></div><h3>階層式技術樹</h3>{renderTree(s.taxonomy.nodes.filter(n=>n.dimension==='technology'),null)}</section>}
+    {tab==='矩陣分析'&&<section className="pc-panel"><h2>06 / 自訂交叉分析矩陣</h2><div className="pc-formline"><label>列<select value={row} onChange={e=>{setRow(e.target.value as Axis);setCell(null);}}>{axes.map(a=><option key={a} value={a}>{axisNames[a]}</option>)}</select></label><label>欄<select value={col} onChange={e=>{setCol(e.target.value as Axis);setCell(null);}}>{axes.map(a=><option key={a} value={a}>{axisNames[a]}</option>)}</select></label><label>統計單位<select value={unit} onChange={e=>setUnit(e.target.value as typeof unit)}><option value="family">專利家族（暫計）</option><option value="document">公開文件</option></select></label><label><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> 僅人工確認標籤</label><button className="btn" onClick={exportMatrix}>匯出矩陣 CSV</button></div><div className="pc-table-wrap"><table className="pc-table pc-matrix"><thead><tr><th>{axisNames[row]} ＼ {axisNames[col]}</th>{stats.cols.map(c=><th key={c}>{c}</th>)}</tr></thead><tbody>{stats.rows.map(r=><tr key={r}><th>{r}</th>{stats.cols.map(c=>{const count=stats.count(r,c);return <td key={c}><button className="pc-cell" style={{background:count?'rgba(47,124,246,'+Math.min(.85,.12+Math.log2(count+1)/10)+')':'transparent'}} onClick={()=>show(r+' × '+c,stats.docs(r,c))}>{count}</button></td>;})}</tr>)}</tbody></table></div>{(!stats.rows.length||!stats.cols.length)&&<p className="muted">先建立並核准分類字典、納入相關專利並確認分類。</p>}</section>}
+    {tab==='競爭者與趨勢'&&<section className="pc-panel"><h2>07 / 管理分析</h2><p className="muted">以各組去重後家族數或文件數統計；跨申請人或跨國家不可直接加總。</p><label>統計單位<select value={unit} onChange={e=>setUnit(e.target.value as typeof unit)}><option value="family">家族（暫計）</option><option value="document">公開文件</option></select></label><div className="pc-dim-grid">{(['applicant','year','country','legal','ipc','cpc'] as Axis[]).map(a=>{const g=grouped(a);return <article key={a}><h3>{axisNames[a]}</h3>{g.slice(0,30).map(x=><button className="pc-barrow" key={x.label} onClick={()=>show(axisNames[a]+'：'+x.label,x.ps)}><span>{x.label}</span><span className="pc-bartrack"><i style={{width:100*x.n/Math.max(1,g[0]?.n??1)+'%'}}/></span><strong>{x.n}</strong></button>)}</article>;})}</div><p className="muted">目前尚未進行語意嵌入及 UMAP/HDBSCAN，不將分類統計假稱為語意地景。</p></section>}
+    {tab==='布局策略'&&<section className="pc-panel"><h2>08 / 待調查機會與關鍵專利</h2><p>以下只是目前樣本中技術 × 功效的低密度組合，不能判斷新穎性、進步性或侵權。</p><div className="pc-cards">{(()=>{if(!included.length||!s.taxonomy.approved||!included.some(p=>labels(p,s,'technology',true).length&&labels(p,s,'effect',true).length))return <p className="muted">需先取得並確認足夠的技術與功效分類。</p>;const m=matrix(included,s,'technology','effect','family',true);return m.rows.flatMap(r=>m.cols.map(c=>({r,c,n:m.count(r,c)}))).sort((a,b)=>a.n-b.n).slice(0,12).map(x=><article key={x.r+'-'+x.c}><small>待調查機會 · {x.n} 家族（暫計）</small><h3>{x.r} × {x.c}</h3><p>確認同義詞、IPC/CPC、引證及檢索完整度；檢閱請求項與法律狀態；驗證技術差異和產業需求。</p><button className="btn" onClick={()=>show(x.r+' × '+x.c,m.docs(x.r,x.c))}>查看相關證據</button></article>);})()}</div><h3>關鍵專利</h3>{renderRows(included.filter(p=>reviewFor(s,p.id).starred))}<h3>請求項對照</h3><p className="muted">從專利詳情加入最多兩件比較；不自動推斷權利範圍。</p><div className="pc-dim-grid">{compare.map(id=>{const p=papers.find(p=>p.id===id);return p?<article key={id}><button className="btn ghost" onClick={()=>setCompare(v=>v.filter(x=>x!==id))}>移除</button><h3>{publicationKey(p)}</h3>{chunks(id).filter(c=>c.section==='claims').map(c=><p key={c.id}>{c.text}</p>)}{!chunks(id).some(c=>c.section==='claims')&&<p>尚無請求項資料</p>}</article>:null;})}</div></section>}
+    {tab==='報告輸出'&&<section className="pc-panel"><h2>09 / 報告與資料匯出</h2><p>匯出實際專利池、分類、審閱紀錄與選定矩陣。CSV 可使用 Excel 開啟；Markdown 可供後續編輯與報告撰寫。完整 JSON 備份使用上方選單。</p><div className="pc-formline"><button className="btn primary" onClick={report}>下載專利分析 Markdown</button><button className="btn" onClick={exportRows}>專利池 CSV</button><button className="btn" onClick={exportMatrix}>矩陣 CSV</button></div><p className="muted">原生 XLSX／PPTX／DOCX／PDF 報告尚未實作。</p></section>}
+    {cell&&<section className="pc-panel pc-drill"><div className="pc-formline"><h2>{cell.title} · {cell.ids.length} 文件</h2><button className="btn" onClick={()=>setCell(null)}>關閉清單</button></div>{renderRows(papers.filter(p=>cell.ids.includes(p.id)))}</section>}
+    {selectedPaper&&current&&<div className="pc-detail-backdrop" onClick={()=>setSelected(null)}><aside className="pc-detail" onClick={e=>e.stopPropagation()}><div className="pc-formline"><strong>{publicationKey(selectedPaper)}</strong><button className="btn" onClick={()=>setSelected(null)}>關閉</button></div><h2>{selectedPaper.title}</h2><a href={espacenetUrl(selectedPaper.patent!)} target="_blank" rel="noreferrer">Espacenet 原始專利 ↗</a><p>{selectedPaper.patent?.applicants.join('、')||'申請人未知'} · {selectedPaper.patent?.pubDate??'公開日未知'} · 家族 {selectedPaper.patent?.familyId??'未知'}</p><p>IPC：{selectedPaper.patent?.ipc?.join('、')||'未取得'}；CPC：{selectedPaper.patent?.cpc?.join('、')||'未取得'}</p><label>人工／DWPI 整理標題（僅自行取得合法內容）<input key={selectedPaper.id+'title'} defaultValue={current.normalizedTitle??''} onBlur={e=>void patchReview(selectedPaper.id,{normalizedTitle:e.target.value})} disabled={!!busy}/></label><label>人工審閱備註<textarea key={selectedPaper.id+'note'} defaultValue={current.note} onBlur={e=>void patchReview(selectedPaper.id,{note:e.target.value})} rows={3} disabled={!!busy}/></label><div className="pc-formline"><button className="btn" disabled={!!busy} onClick={()=>void claims(selectedPaper)}>取得 EPO 請求項</button><button className="btn" disabled={!!busy||!s.taxonomy.approved} onClick={()=>void classify([selectedPaper])}>AI 分類此專利</button><button className="btn" onClick={()=>{setCompare(v=>[...v.filter(x=>x!==selectedPaper.id),selectedPaper.id].slice(-2));toast('已加入請求項比較');}}>加入比較</button></div><h3>法律狀態（手動查核，不從種類碼推測）</h3><p className="muted">已記錄：{current.legal?.status??'未查核'} {current.legal?.checkedAt??''} {current.legal?.source??''}</p><label>官方查核結果<input value={legalStatus} onChange={e=>setLegalStatus(e.target.value)} placeholder="例如：已核准／失效（以官方為準）"/></label><label>官方登記簿連結或查核出處<input value={legalSource} onChange={e=>setLegalSource(e.target.value)} /></label><button className="btn" disabled={!!busy||!legalStatus.trim()||!legalSource.trim()} onClick={()=>void patchReview(selectedPaper.id,{legal:{status:legalStatus.trim(),source:legalSource.trim(),checkedAt:new Date().toISOString().slice(0,10)}})}>儲存查核結果</button><h3>原文段落</h3>{selectedChunks.map((c:Chunk)=><details key={c.id} open={c.section==='abstract'}><summary>{c.section==='claims'?'請求項 '+(c.xmlParagraphId??''):c.section}</summary><p className="pc-source-text">{c.text}</p></details>)}{!selectedChunks.length&&<p>尚無原文</p>}<h3>分類與證據</h3><p className="muted">AI 引文已逐字比對；人工仍須判斷語意支持。手動新增標籤沒有原文引用，需自行查證。</p>{dimensions.map(d=><div className="pc-detail-group" key={d}><strong>{dimensionNames[d]}</strong>{s.taxonomy.nodes.filter(n=>n.dimension===d).map(n=>{const t=validTags.find(t=>t.taxonId===n.id);return <div key={n.id} className="pc-tagrow"><button className={'btn '+(t?.confirmed?'primary':'')} disabled={!!busy} onClick={()=>void manualTag(selectedPaper,n.id)}>{t?.confirmed?'✓ ':t?'待確認 · ':'＋ '}{n.name}</button>{t?.quote&&<p className="pc-source-text">{t.quote} <small>（{selectedChunks.find(c=>c.id===t.chunkId)?.xmlParagraphId??t.chunkId}）</small></p>}</div>;})}</div>)}</aside></div>}
+  </div>;
+}

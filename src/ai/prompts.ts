@@ -1,3 +1,4 @@
+import { patentPrompt } from '../patent/prompts';
 // 各任務的提示詞。所有任務都要求只輸出 JSON，並由 validate.ts 驗證；證據引文再由證據閘門逐字比對。
 import { PURPOSES } from '../domain/purposes';
 import type { AITask, AnswerInput, ClassifyInput, ExtractKeywordsInput, FollowUpInput, JudgeInput, ProposeInput, ReviewInput, JudgeClaimsInput, SynthesizeInput } from './types';
@@ -14,7 +15,12 @@ const passagesBlock = (ps: { chunkId: string; section: string; text: string }[])
   ps.map((p, i) => `[段落 ${i + 1}] chunkId=${p.chunkId} 章節=${p.section}\n${p.text}`).join('\n\n');
 
 export function buildPrompt(task: AITask, input: unknown): Prompt {
+  const patent = patentPrompt(task,input);
+  if (patent) return patent;
   switch (task) {
+    case 'patent_keywords':
+    case 'patent_taxonomy':
+    case 'patent_classify': throw new Error('缺少專利提示詞');
     case 'extract_keywords': {
       const { text } = input as ExtractKeywordsInput;
       return {

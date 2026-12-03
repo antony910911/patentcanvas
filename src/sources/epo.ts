@@ -183,6 +183,10 @@ export function parseExchangeDoc(doc: J): EpoDoc | null {
       applicants: names(arr((parties.applicants as J | undefined)?.applicant), 'applicant-name'),
       inventors: names(arr((parties.inventors as J | undefined)?.inventor), 'inventor-name'),
       pubDate: fmtDate(date),
+      ipc: [...new Set(arr((bib['classifications-ipcr'] as J | undefined)?.['classification-ipcr']).map(x=>txt(x.text)).filter(Boolean))],
+      cpc: [...new Set(arr((bib['patent-classifications'] as J | undefined)?.['patent-classification']).filter(x=>txt(x['classification-scheme'] as J)==='CPC'||(x['classification-scheme'] as J|undefined)?.['@scheme']==='CPCI'||(x['classification-scheme'] as J|undefined)?.['@scheme']==='CPC').map(x=>[txt(x.section),txt(x.class),txt(x.subclass),txt(x['main-group']),txt(x.subgroup)].filter(Boolean).join(' ')).filter(Boolean))],
+      applicationDate: fmtDate(txt(arr((bib['application-reference'] as J|undefined)?.['document-id']).find(x=>txt(x.date))?.date)),
+      priorityDate: arr((bib['priority-claims'] as J|undefined)?.['priority-claim']).flatMap(x=>arr(x['document-id']).map(i=>fmtDate(txt(i.date)))).filter((x):x is string=>!!x).sort()[0]??null,
     },
   };
 }
@@ -278,7 +282,7 @@ export const epoSource: LiteratureSource = {
     const cql = buildEpoQuery(q.booleanQuery, q.filters);
     const docs: EpoDoc[] = [];
     // 同一家族會重複出現，多拿一點再去重
-    const want = Math.min(MAX, Math.ceil(limit * 1.5));
+    const want = q.preserveDocuments ? limit : Math.min(MAX, Math.ceil(limit * 1.5));
     for (let start = 1; start <= want; start += PAGE) {
       const end = Math.min(start + PAGE - 1, want);
       const res = await opsCall<SearchResponse>('published-data/search/biblio', { q: cql, Range: `${start}-${end}` }, creds);
@@ -287,7 +291,7 @@ export const epoSource: LiteratureSource = {
       docs.push(...page);
       if (page.length < end - start + 1 || end >= total) break;
     }
-    return dedupeFamilies(docs)
+    return (q.preserveDocuments ? [...new Map(docs.map(d=>[patentNumber(d.patent),d])).values()] : dedupeFamilies(docs))
       .slice(0, limit)
       .map((d, i) => epoDocToResult(d, i));
   },

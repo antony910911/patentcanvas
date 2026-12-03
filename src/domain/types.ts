@@ -1,3 +1,4 @@
+import type { PatentWorkspaceState } from '../patent/model';
 import type { ReviewItem } from '../ai/types';
 import type { ReviewerId } from './reviewers';
 // 領域模型：唯一真實來源。對應 docs/SCHEMA.md。
@@ -13,6 +14,7 @@ interface Base {
 }
 
 export interface Project extends Base {
+  patentWorkspace?: PatentWorkspaceState;
   name: string;
   topic: string;
   currentPoolVersion: number;
@@ -90,6 +92,10 @@ export interface PatentInfo {
   inventors: string[];
   /** 公開日 YYYY-MM-DD */
   pubDate: string | null;
+  ipc?: string[];
+  cpc?: string[];
+  applicationDate?: string | null;
+  priorityDate?: string | null;
 }
 
 export type Section =

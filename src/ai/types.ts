@@ -2,7 +2,7 @@ import type { ReviewerId } from '../domain/reviewers';
 import type { ClaimKind, KeywordSet, Purpose, QuestionSuggestion, Section } from '../domain/types';
 
 export type ProviderId = 'mock' | 'claude' | 'openai' | 'gemini' | 'ollama' | 'handoff';
-export type AITask = 'extract_keywords' | 'classify_purpose' | 'answer_question' | 'judge_support' | 'judge_claims' | 'synthesize' | 'propose_questions' | 'follow_up' | 'review_question';
+export type AITask = 'extract_keywords' | 'classify_purpose' | 'answer_question' | 'judge_support' | 'judge_claims' | 'synthesize' | 'propose_questions' | 'follow_up' | 'review_question' | 'patent_keywords' | 'patent_taxonomy' | 'patent_classify';
 
 export interface HealthStatus {
   ok: boolean;

@@ -262,6 +262,10 @@ export const mockProvider: AIProvider = {
       case 'synthesize':
         raw = synthesize(req.input as SynthesizeInput);
         break;
+      case 'patent_keywords':
+      case 'patent_taxonomy':
+      case 'patent_classify':
+        throw new Error('請設定真實 AI 或轉交模式；MOCK 不產生專利分析');
       case 'judge_support':
       case 'judge_claims':
         throw new Error('Mock 不做語意判斷：請在設定中改用 Gemini 或 Ollama');

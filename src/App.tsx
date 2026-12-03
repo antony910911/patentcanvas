@@ -1,3 +1,4 @@
+import PatentWorkspace from './patent/Workspace';
 import { ReactFlowProvider } from '@xyflow/react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -46,6 +47,7 @@ function Workspace() {
   const projects = useLiveQuery(() => db.projects.orderBy('updatedAt').reverse().toArray(), []);
   const [projectId, setProjectId] = useState<string | null>(readKey());
   const project = useLiveQuery(() => (projectId ? db.projects.get(projectId) : undefined), [projectId]);
+  const [patentView, setPatentView] = useState(true);
   const [selectedQ, setSelectedQ] = useState<string | null>(null);
   const [leftOpen, setLeftOpen] = useState(!isNarrow());
   const [rightOpen, setRightOpen] = useState(!isNarrow());
@@ -97,7 +99,7 @@ function Workspace() {
     setProjectId(id);
     setProjectsOpen(false);
     // 新專案還沒有主題時，直接打開「主題與檢索」
-    db.projects.get(id).then((p) => p && !p.topic && setTopicOpen(true));
+    if (!patentView) db.projects.get(id).then((p) => p && !p.topic && setTopicOpen(true));
   };
 
   const demo = async () => {
@@ -185,7 +187,8 @@ function Workspace() {
           {project?.folder && <span className="proj-switch-folder">📁 {project.folder}</span>}
           <span aria-hidden="true">▾</span>
         </button>
-        <div className="tb-scroll">
+        <button className="btn" onClick={() => setPatentView(v=>!v)} disabled={!project}>{patentView ? "研究白板 ↗" : "專利分析 ↗"}</button>
+        <div className="tb-scroll" style={patentView ? {display:"none"} : undefined}>
           <button className="btn" onClick={() => setTopicOpen(true)} disabled={!project} title="寫研究主題、搜尋 PubMed／Europe PMC，把文獻加入文獻池">🔍 主題與檢索</button>
           <button className="btn" onClick={() => setImportOpen(true)} disabled={!project} title="把 ChatGPT 對話拆成便利貼，並核實其中引用的文獻">💬 匯入 ChatGPT</button>
           <button className="btn" onClick={classify} disabled={!project || busy} title="縱觀整個白板，歸納每張便利貼的研究目的">🏷 歸納目的</button>
@@ -232,7 +235,7 @@ function Workspace() {
         <button className="btn ghost" onClick={() => setRightOpen((v) => !v)} aria-label="切換證據面板">證據 ☰</button>
       </div>
 
-      <div className={mainCls} style={{ ...(leftW ? { '--left-w': `${leftW}px` } : {}), ...(rightW ? { '--right-w': `${rightW}px` } : {}) } as React.CSSProperties}>
+      {project && patentView ? <PatentWorkspace key={project.id} project={project} onSettings={()=>setSettingsOpen(true)} onResearch={()=>setPatentView(false)} /> : <div className={mainCls} style={{ ...(leftW ? { '--left-w': `${leftW}px` } : {}), ...(rightW ? { '--right-w': `${rightW}px` } : {}) } as React.CSSProperties}>
         <PanelResizer side="left" onChange={setLeftW} />
         <PanelResizer side="right" onChange={setRightW} />
         {leftOpen && isNarrow() && <div className="drawer-backdrop" onClick={() => setLeftOpen(false)} />}
@@ -251,9 +254,9 @@ function Workspace() {
             <div className="empty-state">
               <div className="empty-card stack">
                 <div className="empty-notes" aria-hidden="true"><i /><i /><i /><i /></div>
-                <h2 style={{ margin: 0 }}>開始一個研究專案</h2>
+                <h2 style={{ margin: 0 }}>開始一個專利分析專案</h2>
                 <p className="muted" style={{ margin: 0 }}>
-                  以研究問題為單位：先建立文獻池，再在白板上用便利貼提問，每個答案都連回原文證據。
+                  先定義技術範圍、建立專利池，再逐步審閱與分類，最後以魚骨圖和交叉矩陣探索布局機會。
                 </p>
                 <div className="row">
                   <button className="btn primary" onClick={() => setProjectsOpen('list')}>建立新專案</button>
@@ -274,6 +277,7 @@ function Workspace() {
         </aside>
       </div>
 
+      }
       {topicOpen && project && (
         <TopicDialog project={project} onClose={() => setTopicOpen(false)} onAdded={(ids) => fetchFullTexts(ids)} />
       )}
