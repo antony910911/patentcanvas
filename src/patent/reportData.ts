@@ -1,0 +1,20 @@
+import type { Paper,SearchRun,Project } from '../domain/types';
+import { axisNames,dimensionNames,familyKey,publicationKey,reviewFor,labels,matrix,type PatentWorkspaceState,type Axis } from './model';
+import type { ReportSection,Sheet } from './office';
+export function reportData(project:Project,s:PatentWorkspaceState,papers:Paper[],runs:SearchRun[],row:Axis,col:Axis,unit:'family'|'document',confirmed:boolean):{sections:ReportSection[];sheets:Sheet[]}{
+ const included=papers.filter(p=>reviewFor(s,p.id).relevance==='included');
+ const m=matrix(included,s,row,col,unit,confirmed);
+ const summary=['研究標的：'+(project.topic||project.name),'資料範圍：'+papers.length+' 公開文件，納入 '+included.length+'；家族暫計 '+new Set(included.map(familyKey)).size,'分類字典 v'+s.taxonomy.version+'；'+(s.taxonomy.approved?'已核准':'未核准')+'；'+(confirmed?'僅確認標籤':'包含待確認標籤'),'統計單位：'+unit+'；產出日期：'+new Date().toISOString().slice(0,10)];
+ const search=runs.map(r=>new Date(r.ranAt).toISOString().slice(0,10)+'｜'+r.source+'｜'+r.booleanQuery+'｜'+r.resultPaperIds.length+' 文件');
+ const sections:ReportSection[]=[{title:'分析範圍與方法',lines:summary},{title:'檢索策略與紀錄',lines:search.length?search:['未有 EPO 檢索紀錄；可能來自外部匯入。']},{title:'分類字典',lines:s.taxonomy.nodes.map(n=>dimensionNames[n.dimension]+'｜'+n.name+'｜父節點 '+(s.taxonomy.nodes.find(p=>p.id===n.parentId)?.name??'根節點'))},{title:axisNames[row]+' × '+axisNames[col],lines:m.rows.map(r=>r+'：'+m.cols.map(c=>c+' '+m.count(r,c)).join('；'))}];
+ const sheets:Sheet[]=[{name:'分析範圍',rows:[['項目'],...summary.map(x=>[x]),...search.map(x=>[x])]},{name:'專利池',rows:[['公開號','家族 ID','原始標題','整理標題','申請人','公開日','申請日','優先權日','IPC','CPC','審閱','關鍵','法律狀態','法律來源','查詢日','備註'],...papers.map(p=>{const r=reviewFor(s,p.id);return [publicationKey(p),p.patent?.familyId??'',p.title,r.normalizedTitle??'',p.patent?.applicants.join('; ')??'',p.patent?.pubDate??'',p.patent?.applicationDate??'',p.patent?.priorityDate??'',p.patent?.ipc?.join('; ')??'',p.patent?.cpc?.join('; ')??'',r.relevance,r.starred?'是':'否',r.legal?.status??'未查核',r.legal?.source??'',r.legal?.checkedAt??'',r.note];})]},{name:'分類字典',rows:[['版本','維度','ID','名稱','父節點'],...s.taxonomy.nodes.map(n=>[s.taxonomy.version,dimensionNames[n.dimension],n.id,n.name,n.parentId??''])]},{name:'分類證據',rows:[['公開號','版本','分類 ID','分類','確認','原文段落 ID','引文'],...papers.flatMap(p=>{const r=reviewFor(s,p.id);return r.tags.map(t=>[publicationKey(p),r.classificationVersion??'',t.taxonId,s.taxonomy.nodes.find(n=>n.id===t.taxonId)?.name??t.taxonId,t.confirmed?'是':'否',t.chunkId??'',t.quote]);})]},{name:'交叉矩陣',rows:[[axisNames[row]+' × '+axisNames[col],...m.cols],...m.rows.map(r=>[r,...m.cols.map(c=>m.count(r,c))])]}];
+ for(const axis of ['applicant','country','year','applicationYear','priorityYear','legal','ipc','cpc'] as Axis[]){
+ const groups=new Map<string,Set<string>>();for(const p of included)for(const l of labels(p,s,axis,confirmed)){const g=groups.get(l)??new Set<string>();g.add(unit==='family'?familyKey(p):publicationKey(p));groups.set(l,g);}
+ const sorted=[...groups].sort((a,b)=>b[1].size-a[1].size);sections.push({title:axisNames[axis],lines:sorted.slice(0,30).map(([k,v])=>k+'：'+v.size)});sheets.push({name:axisNames[axis].replace(/[／]/g,'-').slice(0,31),rows:[['分類','數量'],...sorted.map(([k,v])=>[k,v.size])]});
+ }
+ sections.push({title:'關鍵專利',lines:included.filter(p=>reviewFor(s,p.id).starred).map(p=>publicationKey(p)+'｜'+p.title+'｜'+reviewFor(s,p.id).note)});
+ const strategy=s.strategy;sections.push({title:'布局策略（待驗證假說）',lines:strategy?[strategy.at+'｜'+strategy.model+'｜分類 v'+strategy.taxonomyVersion+'｜專利池 v'+strategy.poolVersion,...strategy.opportunities.flatMap(o=>[o.title,'觀察：'+o.observation,'假說：'+o.proposal,...o.checks.map(x=>'待查核：'+x),...o.evidence.map(e=>e.publication+'｜'+e.quote)])]:['尚未執行 AI 布局策略分析。']});
+ const limits=['專利池僅代表已取得的公開文件；未知家族按文件暫計，INPADOC 擴展家族不得等同 DOCDB 簡單家族。','多標籤可跨格，不可加總為唯一家族數。近年申請可能尚未公開。','法律事件不代表目前有效權利；須回官方登記簿。低密度不代表可專利性、自由實施或不侵權。','AI 引文通過字面比對不等於語意支持或實驗證明；人工確認仍必要。'];
+ sections.push({title:'限制與待驗證事項',lines:limits});sheets.push({name:'限制',rows:[['注意事項'],...limits.map(x=>[x])]});
+ return {sections,sheets};
+}

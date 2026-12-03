@@ -1,0 +1,8 @@
+import {describe,it,expect} from 'vitest';
+import {zip,xlsx,docx,pptx,xml} from '../src/patent/office';
+function readZip(bytes:Uint8Array){const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);const dec=new TextDecoder();const result:Record<string,string>={};let i=0;while(v.getUint32(i,true)===0x04034b50){const size=v.getUint32(i+18,true),n=v.getUint16(i+26,true),extra=v.getUint16(i+28,true),start=i+30+n+extra;result[dec.decode(bytes.slice(i+30,i+30+n))]=dec.decode(bytes.slice(start,start+size));i=start+size;}return result;}
+describe('Office package exports',()=>{
+ it('stores UTF-8 files and valid XML escaping',()=>{expect(readZip(zip({'a.xml':'中文'}))['a.xml']).toBe('中文');expect(xml('<a&b>')).toBe('&lt;a&amp;b&gt;');});
+ it('creates editable worksheets with inline string not formula',()=>{const f=readZip(xlsx([{name:'統計',rows:[['=1+1','專利'],[2,'A']]}]));expect(f['xl/worksheets/sheet1.xml']).toContain('t="inlineStr"');expect(f['xl/worksheets/sheet1.xml']).toContain('<v>2</v>');expect(f['xl/worksheets/sheet1.xml']).not.toContain('<f>');});
+ it('creates Word and PowerPoint parts with editable text',()=>{const sections=[{title:'分析',lines:['中文 & 英文']}];expect(readZip(docx('報告',sections))['word/document.xml']).toContain('中文 &amp; 英文');const f=readZip(pptx('報告',sections));expect(f['ppt/slides/slide2.xml']).toContain('中文 &amp; 英文');expect(f['ppt/slideMasters/slideMaster1.xml']).toContain('sldLayoutIdLst');});
+});
