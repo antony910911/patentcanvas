@@ -87,6 +87,7 @@ function Workspace() {
   }, [projects, projectId]);
 
   useEffect(() => setSelectedQ(null), [projectId]);
+  useEffect(()=>{if(project)setPatentView(project.mode!=='research');},[project?.id,project?.mode]);
 
   const openTopic = useCallback(() => setTopicOpen(true), []);
 
@@ -99,14 +100,16 @@ function Workspace() {
     setProjectId(id);
     setProjectsOpen(false);
     // 新專案還沒有主題時，直接打開「主題與檢索」
-    if (!patentView) db.projects.get(id).then((p) => p && !p.topic && setTopicOpen(true));
+    db.projects.get(id).then(p=>{if(p?.mode==='research'&&!p.topic)setTopicOpen(true);});
   };
 
   const demo = async () => {
     setBusy(true);
     try {
       const p = await createDemoProject();
+      await db.projects.update(p.id,{mode:'research'});
       setProjectId(p.id);
+      setPatentView(false);
       setProjectsOpen(false);
       toast('已建立 MOCK 示範專案（所有文獻與 AI 輸出皆為模擬）');
     } finally {

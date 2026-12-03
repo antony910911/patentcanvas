@@ -18,6 +18,7 @@ export const TASK_LABEL: Record<AITask, string> = {
   patent_taxonomy: '專利分類字典',
   patent_classify: '專利特徵分類',
   patent_strategy: '專利布局機會分析',
+  patent_screen: '專利相關性初審與整理標題',
 };
 
 export interface HandoffRequest {

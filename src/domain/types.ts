@@ -15,6 +15,7 @@ interface Base {
 
 export interface Project extends Base {
   patentWorkspace?: PatentWorkspaceState;
+  mode?: 'patent' | 'research' | 'integrated';
   name: string;
   topic: string;
   currentPoolVersion: number;
@@ -44,6 +45,7 @@ export interface SearchFilters {
   studyTypes: string[];
   include: string;
   exclude: string;
+  patentCql?: string;
 }
 
 export interface SearchRun extends Base {

@@ -6,5 +6,6 @@ export function patentPrompt(task:AITask,input:unknown):{system:string;user:stri
   if(task==='patent_taxonomy')return {system,user:'依研究標的與代表性專利建立可重複使用的五維分類樹：technology, application, effect, problem, feature。繁體中文名稱、每個 ID 唯一，父子同維度，根節點 parentId=null，不超過 100 節點。只回傳 {"nodes":[{"id":"t1","dimension":"technology","name":"分類名稱","parentId":null}]}。輸入：'+data};
   if(task==='patent_classify')return {system,user:'只從已核准分類字典挑選適用 ID，不得創造新分類。每個標籤必須有來源段落 ID 和逐字連續引用；沒有足夠原文就不標註。區分聲稱功效與實驗證實功效，不能推論法律狀態。只回傳 {"tags":[{"taxonId":"既有ID","chunkId":"既有段落ID","quote":"逐字原文"}]}。輸入：'+data};
   if(task==='patent_strategy')return {system,user:'根據程式提供的實際統計和專利原文，提出最多 8 個待調查研發方向。觀察與假說分開；每個觀察附逐字原文及 chunkId。列出檢索覆蓋率、法律狀態、技術差異、市場及驗證需求。不要把空白區視為可專利性、自由實施或不侵權。不得捏造統計。回傳 {"opportunities":[{"title":"方向","observation":"證據支持的觀察","proposal":"待驗證假說","checks":["待確認項目"],"evidence":[{"chunkId":"原文ID","quote":"逐字原文"}]}]}。輸入：'+data};
+  if(task==='patent_screen')return {system,user:'針對研究範圍與每份專利原文逐件建議相關性，只讀指定階段。整理標題是 AI 重寫，非 DWPI 資料；不得引入無關特徵。證據不足選 uncertain，不自動排除。附逐字引文與 sourceId。輸出 {"items":[{"paperId":"原ID","decision":"included|excluded|uncertain","reason":"理由","suggestedTitle":"整理標題","evidence":[{"sourceId":"原ID","quote":"逐字原文"}]}]}。輸入：'+data};
   return null;
 }

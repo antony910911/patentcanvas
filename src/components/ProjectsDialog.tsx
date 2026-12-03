@@ -37,6 +37,7 @@ export default function ProjectsDialog({ currentId, onOpen, onClose, onDemo, foc
   const [editing, setEditing] = useState<string | null>(focusRename ?? null);
   const [newName, setNewName] = useState('');
   const [newFolder, setNewFolder] = useState('');
+  const [mode,setMode]=useState<NonNullable<Project['mode']>>('patent');
 
   const folders = [...new Set((projects ?? []).map((p) => p.folder?.trim()).filter((f): f is string => !!f))].sort();
   const groups = [...folders, NO_FOLDER]
@@ -47,7 +48,7 @@ export default function ProjectsDialog({ currentId, onOpen, onClose, onDemo, foc
     const name = newName.trim();
     if (!name) return toast('請先輸入專案名稱', true);
     const p = await createProject(name);
-    if (newFolder.trim()) await updateProject(p.id, { folder: newFolder.trim() });
+    await updateProject(p.id, {mode,...(newFolder.trim()?{folder:newFolder.trim()}:{})});
     setNewName('');
     onOpen(p.id);
   };
@@ -63,7 +64,7 @@ export default function ProjectsDialog({ currentId, onOpen, onClose, onDemo, foc
       <datalist id="rc-folders">{folders.map((f) => <option key={f} value={f} />)}</datalist>
 
       <div className="proj-new">
-        <div className="lbl">新增專案</div>
+        <div className="lbl">新增專案</div><select aria-label="專案模式" value={mode} onChange={e=>setMode(e.target.value as NonNullable<Project['mode']>)}><option value="patent">專利布局分析</option><option value="research">文獻研究</option><option value="integrated">文獻＋專利整合</option></select>
         <div className="row" style={{ flexWrap: 'nowrap' }}>
           <input type="text" placeholder="專案名稱，例如：厭氧消化 VFA 軟感測" value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && create()} />
           <input type="text" list="rc-folders" placeholder="資料夾（選填）" value={newFolder} onChange={(e) => setNewFolder(e.target.value)} style={{ maxWidth: 170 }} />

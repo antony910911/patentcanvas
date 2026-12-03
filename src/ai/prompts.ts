@@ -20,6 +20,7 @@ export function buildPrompt(task: AITask, input: unknown): Prompt {
   switch (task) {
     case 'patent_keywords':
     case 'patent_taxonomy':
+    case 'patent_screen':
     case 'patent_strategy':
     case 'patent_classify': throw new Error('缺少專利提示詞');
     case 'extract_keywords': {

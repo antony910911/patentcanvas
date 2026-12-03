@@ -264,6 +264,7 @@ export const mockProvider: AIProvider = {
         break;
       case 'patent_keywords':
       case 'patent_taxonomy':
+      case 'patent_screen':
       case 'patent_strategy':
       case 'patent_classify':
         throw new Error('請設定真實 AI 或轉交模式；MOCK 不產生專利分析');

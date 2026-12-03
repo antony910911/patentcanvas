@@ -59,6 +59,7 @@ const cqlTerm = (v: string) => {
  * AND／OR／NOT 與括號照用。檢索詞超過 OPS 上限時，只保留前面的詞。
  */
 export function buildEpoQuery(booleanQuery: string, f: SearchFilters): string {
+  if(f.patentCql?.trim())return f.patentCql.trim();
   const toks = tokenize(booleanQuery.replace(/\[[^\]]*\]/g, ' '));
   let count = 0;
   const parts: string[] = [];

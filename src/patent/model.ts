@@ -1,3 +1,4 @@
+import type { ScreenSuggestion } from './screen';
 import type { LandscapeSnapshot } from './landscape';
 import type { StrategySnapshot } from './strategy';
 import type { FamilySnapshot, LegalEvent, PatentReference } from './epoExtended';
@@ -17,6 +18,8 @@ export interface PatentReview {
   stage:'title'|'abstract'|'claims';
   starred:boolean; note:string; normalizedTitle?:string;
   classificationVersion?:number; tags:PatentTag[];
+  screening?:Partial<Record<PatentReview['stage'],ScreenSuggestion>>;
+  priorClassifications?:{version:number;tags:PatentTag[]}[];
   familySnapshot?:FamilySnapshot;
   legalEvents?:{checkedAt:string;source:string;events:LegalEvent[]};
   citations?:{checkedAt:string;refs:PatentReference[]};
@@ -31,7 +34,8 @@ export const reviewFor = (s:PatentWorkspaceState,id:string) => s.reviews[id] ?? 
 export const publicationKey = (p:Paper) => p.patent ? p.patent.country+p.patent.number+p.patent.kind : p.id;
 export const familyKey = (p:Paper) => p.patent?.familyId ? 'family:'+p.patent.familyId : 'document:'+publicationKey(p);
 export function reviseTaxonomy(s:PatentWorkspaceState,nodes:Taxon[]):PatentWorkspaceState {
-  return {...s,history:[...s.history,s.taxonomy],taxonomy:{version:s.taxonomy.version+1,approved:false,nodes,at:Date.now()}};
+  const reviews=Object.fromEntries(Object.entries(s.reviews).map(([id,r])=>[id,r.classificationVersion===s.taxonomy.version?{...r,priorClassifications:[...(r.priorClassifications??[]),{version:s.taxonomy.version,tags:r.tags}]}:r]));
+  return {...s,reviews,history:[...s.history,s.taxonomy],taxonomy:{version:s.taxonomy.version+1,approved:false,nodes,at:Date.now()}};
 }
 export function labels(p:Paper,s:PatentWorkspaceState,axis:Axis,confirmedOnly=true):string[] {
   const r=reviewFor(s,p.id);
