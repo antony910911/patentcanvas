@@ -1,11 +1,12 @@
+import type { FamilySnapshot, LegalEvent, PatentReference } from './epoExtended';
 import type { Paper, Chunk } from '../domain/types';
 import { locateQuote } from '../evidence/normalize';
 
 export const dimensions = ['technology','application','effect','problem','feature'] as const;
 export type Dimension = typeof dimensions[number];
 export const dimensionNames: Record<Dimension,string> = {technology:'技術', application:'應用', effect:'功效', problem:'技術問題', feature:'技術特徵'};
-export type Axis = Dimension | 'applicant' | 'country' | 'year' | 'legal' | 'ipc' | 'cpc';
-export const axisNames: Record<Axis,string> = {...dimensionNames, applicant:'申請人',country:'公開國別／專利局',year:'公開年',legal:'法律狀態（人工查核）',ipc:'IPC',cpc:'CPC'};
+export type Axis = Dimension | 'applicant' | 'country' | 'year' | 'applicationYear' | 'priorityYear' | 'legal' | 'ipc' | 'cpc';
+export const axisNames: Record<Axis,string> = {...dimensionNames, applicant:'申請人',country:'公開國別／專利局',year:'公開年',applicationYear:'申請年',priorityYear:'最早優先權年（文件資料）',legal:'法律狀態（人工查核）',ipc:'IPC',cpc:'CPC'};
 export interface Taxon { id:string; dimension:Dimension; name:string; parentId:string|null }
 export interface Taxonomy { version:number; approved:boolean; nodes:Taxon[]; at:number }
 export interface PatentTag { taxonId:string; chunkId:string|null; quote:string; confirmed:boolean; source:'ai'|'manual' }
@@ -14,6 +15,9 @@ export interface PatentReview {
   stage:'title'|'abstract'|'claims';
   starred:boolean; note:string; normalizedTitle?:string;
   classificationVersion?:number; tags:PatentTag[];
+  familySnapshot?:FamilySnapshot;
+  legalEvents?:{checkedAt:string;source:string;events:LegalEvent[]};
+  citations?:{checkedAt:string;refs:PatentReference[]};
   legal?:{status:string; checkedAt:string; source:string};
 }
 export interface PatentWorkspaceState { taxonomy:Taxonomy; history:Taxonomy[]; reviews:Record<string,PatentReview> }
@@ -31,6 +35,8 @@ export function labels(p:Paper,s:PatentWorkspaceState,axis:Axis,confirmedOnly=tr
   if(axis==='applicant') return p.patent?.applicants.length ? p.patent.applicants : ['未知'];
   if(axis==='country') return [p.patent?.country||'未知'];
   if(axis==='year') return [p.patent?.pubDate?.slice(0,4)||'未知'];
+  if(axis==='applicationYear') return [p.patent?.applicationDate?.slice(0,4)||'未知'];
+  if(axis==='priorityYear') return [p.patent?.priorityDate?.slice(0,4)||'未知'];
   if(axis==='legal') return [r.legal?.status||'未查核'];
   if(axis==='ipc') return p.patent?.ipc?.length?p.patent.ipc:['未知'];
   if(axis==='cpc') return p.patent?.cpc?.length?p.patent.cpc:['未知'];

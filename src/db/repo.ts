@@ -65,6 +65,17 @@ export async function upsertSourceResults(results: SourceResult[]): Promise<ID[]
       existing = await db.papers.filter((p) => !p.isMock && p.year === r.paper.year && normTitle(p.title) === t).first();
     }
     if (existing) {
+      if(pat && existing.patent && r.paper.source==='epo'){
+        const old=existing.patent;
+        const merged={...old,...pat, familyId:pat.familyId??old.familyId, applicants:pat.applicants.length?pat.applicants:old.applicants,inventors:pat.inventors.length?pat.inventors:old.inventors,ipc:pat.ipc?.length?pat.ipc:old.ipc,cpc:pat.cpc?.length?pat.cpc:old.cpc,pubDate:pat.pubDate??old.pubDate,applicationDate:pat.applicationDate??old.applicationDate,priorityDate:pat.priorityDate??old.priorityDate};
+        const fresh:Chunk[]=[];const existingChunks=await db.chunks.where('paperId').equals(existing.id).toArray();
+        const hashes=new Set(existingChunks.map(c=>c.textHash));
+        for(const c of r.chunks){const hash=await sha256Hex(c.text);if(!hashes.has(hash)){hashes.add(hash);fresh.push({...c,id:uid(),paperId:existing.id,ordinal:existingChunks.length+fresh.length,textHash:hash});}}
+        const patch:Partial<Paper>={patent:merged,updatedAt:now()};
+        if(r.paper.title && !r.paper.title.startsWith('（無英文標題）'))patch.title=r.paper.title;
+        if(r.paper.abstract){patch.abstract=r.paper.abstract;if(existing.fullTextStatus==='none')patch.fullTextStatus='abstract_only';}
+        await db.transaction('rw',db.papers,db.chunks,async()=>{await db.papers.update(existing!.id,patch);await db.chunks.bulkAdd(fresh);});
+      }
       ids.push(existing.id);
       continue;
     }

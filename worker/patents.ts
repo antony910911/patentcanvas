@@ -25,7 +25,7 @@ export function parseBody(b: unknown): Body {
   const secret = str(o.secret, 200);
   const path = str(o.path, 200);
   if (!key || !secret) throw new PatentError(400, '缺少 EPO 金鑰');
-  if (!path || !PATH_OK.test(path)) throw new PatentError(400, '不支援的 EPO 路徑');
+  if (!path || !(PATH_OK.test(path) || /^(?:family\/publication\/docdb\/[A-Za-z0-9]{2}\.[A-Za-z0-9]{1,20}\.[A-Za-z0-9]{1,3}\/biblio|legal\/publication\/docdb\/[A-Za-z0-9]{2}\.[A-Za-z0-9]{1,20}\.[A-Za-z0-9]{1,3})$/.test(path))) throw new PatentError(400, '不支援的 EPO 路徑');
   const params: Record<string, string> = {};
   const p = (o.params ?? {}) as Record<string, unknown>;
   const q = str(p.q, 2000);
