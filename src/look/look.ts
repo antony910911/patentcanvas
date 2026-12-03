@@ -13,15 +13,16 @@ export interface FontDef {
 const CJK_FALLBACK = "'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', 'Heiti TC', sans-serif";
 
 export const FONTS: FontDef[] = [
+  { id: 'system', label: '系統字型（蘋方／Segoe）', stack: `-apple-system, BlinkMacSystemFont, 'Segoe UI', ${CJK_FALLBACK}` },
   {
     id: 'jhenghei',
     label: '微軟正黑體',
     stack: `'Microsoft JhengHei', '微軟正黑體', 'Segoe UI', ${CJK_FALLBACK}`,
     note: 'Windows 內建；iPad／Mac 沒有這套字，會自動改用蘋方',
   },
-  { id: 'system', label: '系統字型（蘋方／Segoe）', stack: `-apple-system, BlinkMacSystemFont, 'Segoe UI', ${CJK_FALLBACK}` },
-  { id: 'huninn', label: '粉圓體（圓潤可愛）', stack: `'Huninn', ${CJK_FALLBACK}`, google: 'Huninn', note: '需要網路下載一次' },
   { id: 'noto', label: '思源黑體', stack: `'Noto Sans TC', ${CJK_FALLBACK}`, google: 'Noto+Sans+TC:wght@400;500;700', note: '需要網路下載一次' },
+  { id: 'serif', label: '思源宋體（書卷感）', stack: `'Noto Serif TC', Georgia, 'Songti TC', serif`, google: 'Noto+Serif+TC:wght@400;600', note: '需要網路下載一次' },
+  { id: 'huninn', label: '粉圓體（圓潤可愛）', stack: `'Huninn', ${CJK_FALLBACK}`, google: 'Huninn', note: '需要網路下載一次' },
   { id: 'wenkai', label: '霞鶩文楷（手寫感）', stack: `'LXGW WenKai TC', ${CJK_FALLBACK}`, google: 'LXGW+WenKai+TC:wght@400;700', note: '需要網路下載一次' },
 ];
 
@@ -31,16 +32,16 @@ export interface Swatch {
   color: string;
 }
 
-/** 白板背景（預設深色，像 Mothership） */
+/** 白板背景（預設象牙白紙面；深色仍可選） */
 export const BOARD_COLORS: Swatch[] = [
-  { id: 'ink', label: '深夜', color: '#16181c' },
-  { id: 'graphite', label: '石墨', color: '#24272d' },
-  { id: 'navy', label: '深藍', color: '#131c2e' },
-  { id: 'forest', label: '墨綠', color: '#132219' },
-  { id: 'plum', label: '深紫', color: '#1e1a2b' },
-  { id: 'chalk', label: '黑板', color: '#2f3b38' },
-  { id: 'mist', label: '淺灰', color: '#e7e9ed' },
-  { id: 'paper', label: '白紙', color: '#f7f7f4' },
+  { id: 'ivory', label: '象牙白', color: '#faf9f5' },
+  { id: 'oat', label: '燕麥', color: '#f0eee6' },
+  { id: 'sand', label: '沙色', color: '#e8e2d4' },
+  { id: 'sage', label: '淺鼠尾草', color: '#e4e8df' },
+  { id: 'mist', label: '淺灰', color: '#e9e9e6' },
+  { id: 'clay', label: '深陶土', color: '#2b2522' },
+  { id: 'ink', label: '暖墨', color: '#1f1e1d' },
+  { id: 'navy', label: '深藍', color: '#1c2430' },
 ];
 
 export const BOARD_PATTERNS = [
@@ -51,18 +52,18 @@ export const BOARD_PATTERNS = [
 ] as const;
 export type BoardPattern = (typeof BOARD_PATTERNS)[number]['id'];
 
-/** 便利貼顏色：飽和色塊，白字 */
+/** 便利貼顏色：大地色系，深色白字、淺色自動換深字 */
 export const NOTE_COLORS: Swatch[] = [
-  { id: 'blue', label: '藍', color: '#2b5fae' },
-  { id: 'green', label: '綠', color: '#1f7a3d' },
-  { id: 'mustard', label: '芥末', color: '#8f7d1c' },
-  { id: 'red', label: '紅', color: '#a3322a' },
-  { id: 'orange', label: '橘', color: '#b0541c' },
-  { id: 'purple', label: '紫', color: '#5b4f99' },
-  { id: 'teal', label: '藍綠', color: '#22667a' },
-  { id: 'berry', label: '莓', color: '#8e2f5c' },
-  { id: 'slate', label: '石板', color: '#3a3e47' },
-  { id: 'paper', label: '白', color: '#eef0f3' },
+  { id: 'clay', label: '陶土', color: '#c96442' },
+  { id: 'slate', label: '石板藍', color: '#4f6d8f' },
+  { id: 'sage', label: '鼠尾草', color: '#5e8a5a' },
+  { id: 'ochre', label: '赭黃', color: '#c08a2e' },
+  { id: 'rose', label: '玫瑰', color: '#a8545f' },
+  { id: 'plum', label: '梅紫', color: '#7a5c86' },
+  { id: 'teal', label: '青瓷', color: '#3f7a7a' },
+  { id: 'olive', label: '橄欖', color: '#77753f' },
+  { id: 'stone', label: '石墨', color: '#5e5d59' },
+  { id: 'paper', label: '白', color: '#f0eee6' },
 ];
 
 export interface Look {
@@ -80,15 +81,15 @@ export interface Look {
 }
 
 export const DEFAULT_LOOK: Look = {
-  font: 'jhenghei',
+  font: 'system',
   scale: 1,
-  boardColor: '#16181c',
+  boardColor: '#faf9f5',
   boardPattern: 'dots',
   noteColor: 'rainbow',
   tilt: false,
 };
 
-// v2：改成深色飽和風格，舊的淺色白板設定不沿用（字型、字級保留）
+// v3：改成 Claude 風格（象牙白白板、大地色便利貼），舊的白板與便利貼設定不沿用（字型、字級保留）
 const KEY = 'rc.look';
 const OLD_KEYS = ['boardColor', 'noteColor', 'tilt'];
 let current: Look = load();
@@ -97,8 +98,8 @@ const listeners = new Set<() => void>();
 function load(): Look {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    if (saved.v !== 2) for (const k of OLD_KEYS) delete saved[k];
-    return { ...DEFAULT_LOOK, ...saved, v: 2 };
+    if (saved.v !== 3) for (const k of OLD_KEYS) delete saved[k];
+    return { ...DEFAULT_LOOK, ...saved, v: 3 };
   } catch {
     return DEFAULT_LOOK;
   }
@@ -164,7 +165,7 @@ export function applyLook() {
   root.setProperty('--fs', String(current.scale));
   root.setProperty('--board', current.boardColor);
   const dark = isDark(current.boardColor);
-  root.setProperty('--board-ink', dark ? 'rgba(255,255,255,.14)' : 'rgba(30,34,42,.16)');
-  root.setProperty('--board-hint', dark ? 'rgba(255,255,255,.72)' : '#4b515c');
+  root.setProperty('--board-ink', dark ? 'rgba(255,255,255,.14)' : 'rgba(31,30,29,.14)');
+  root.setProperty('--board-hint', dark ? 'rgba(255,255,255,.72)' : '#5e5d59');
   document.documentElement.dataset.board = dark ? 'dark' : 'light';
 }
