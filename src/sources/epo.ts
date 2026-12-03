@@ -60,7 +60,9 @@ const cqlTerm = (v: string) => {
  */
 export function buildEpoQuery(booleanQuery: string, f: SearchFilters): string {
   if(f.patentCql?.trim())return f.patentCql.trim();
-  const toks = tokenize(booleanQuery.replace(/\[[^\]]*\]/g, ' '));
+  // 已經是 CQL（例如 ta="..." 或 ic=...）就不要再包一次 ta=，否則會變成 ta=ta=… 而被 OPS 拒絕
+  const alreadyCql = /(^|[\s(])[a-z]{1,4}\s*=/i.test(booleanQuery);
+  const toks = alreadyCql ? [] : tokenize(booleanQuery.replace(/\[[^\]]*\]/g, ' '));
   let count = 0;
   const parts: string[] = [];
   for (const k of toks) {
@@ -76,7 +78,7 @@ export function buildEpoQuery(booleanQuery: string, f: SearchFilters): string {
   let depth = 0;
   for (const p of parts) depth += p === '(' ? 1 : p === ')' ? -1 : 0;
   while (depth-- > 0) parts.push(')');
-  let q = parts.join(' ').replace(/\( /g, '(').replace(/ \)/g, ')');
+  let q = alreadyCql ? booleanQuery.trim() : parts.join(' ').replace(/\( /g, '(').replace(/ \)/g, ')');
   if (!q) q = 'ta=patent';
   const ex = f.exclude.split(/[,，;；]+/).map((x) => x.trim()).filter(Boolean).slice(0, 5);
   if (ex.length) q = `(${q}) not (${ex.map(cqlTerm).join(' or ')})`;

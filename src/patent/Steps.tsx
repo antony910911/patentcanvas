@@ -120,7 +120,7 @@ export function TopicStep({ project, onNext }: { project: Project; onNext: () =>
             <summary>沒有 DI？直接用 EPO 檢索（需 EPO OPS 金鑰）</summary>
             <div className="row" style={{ marginTop: 8 }}>
               <label className="row small">最多<input type="number" min={1} max={2000} value={limit} onChange={(e) => setLimit(Number(e.target.value))} style={{ width: 90 }} />件</label>
-              <button className="btn" disabled={!!busy || !epoCql(plan)} onClick={() => void run('EPO 檢索中', async () => { const r = await searchEpo(project, topic || project.name, epoCql(plan), limit); toast('已加入 ' + r.added + ' 件（EPO 命中 ' + (r.total ?? '未知') + ' 件）'); onNext(); })}>用 EPO 檢索並加入白板</button>
+              <button className="btn" disabled={!!busy || !epoCql(plan)} onClick={() => void run('EPO 檢索中', async () => { const r = await searchEpo(project, topic || project.name, genericQuery(plan), limit); toast('已加入 ' + r.added + ' 件（EPO 命中 ' + (r.total ?? '未知') + ' 件）'); onNext(); })}>用 EPO 檢索並加入白板</button>
             </div>
           </details>
           <div className="row" style={{ marginTop: 14 }}><span className="spacer" /><button className="btn primary" onClick={onNext}>下一步：匯入 Excel →</button></div>

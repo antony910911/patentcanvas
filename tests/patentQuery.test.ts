@@ -54,3 +54,17 @@ describe('Derwent Innovation 匯出檔', () => {
     expect(rows[2][1]).toBe('https://example.com/b.pdf');
   });
 });
+
+import { buildEpoQuery } from '../src/sources/epo';
+describe('EPO 檢索', () => {
+  const f = { yearFrom: null, yearTo: null, studyTypes: [], include: '', exclude: '' };
+  it('通用布林式轉成 CQL，不會重複加 ta=', () => {
+    const q = buildEpoQuery(genericQuery(plan), f);
+    expect(q).toBe('(ta="anaerobic digest*" or ta=biogas) and ta="activated carbon"');
+    expect(q).not.toContain('ta=ta');
+  });
+  it('已經是 CQL 就原樣送出', () => {
+    expect(buildEpoQuery(epoCql(plan), f)).toBe(epoCql(plan));
+    expect(buildEpoQuery('ic=C02F11/04 and ta=biogas', { ...f, yearFrom: 2020 })).toBe('(ic=C02F11/04 and ta=biogas) and pd within "2020 ' + new Date().getFullYear() + '"');
+  });
+});
