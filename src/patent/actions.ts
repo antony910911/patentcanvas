@@ -1,7 +1,7 @@
 // 專利白板的資料操作：拖曳、AI 初審、分類字典與批次分類。全部寫回同一份 patentWorkspace，
 // 所以表格、魚骨圖、矩陣與報告會同步更新（PDF 第七節：同一份資料、五種檢視）。
 import { db } from '../db/db';
-import { addToPool, upsertSourceResults, updateProject } from '../db/repo';
+import { addToPool, removeFromPool, upsertSourceResults, updateProject } from '../db/repo';
 import type { AIProvider } from '../ai/types';
 import type { Chunk, Paper, Project, SearchFilters } from '../domain/types';
 import { uid } from '../domain/types';
@@ -13,7 +13,7 @@ import {
   emptyWorkspace, gradeRelevance, publicationKey, reviewFor, reviseTaxonomy, validateTags, validateTaxonomy,
   type Dimension, type Grade, type PatentReview, type PatentWorkspaceState, type ProfileItem, type Taxon,
 } from './model';
-import { screenSources, validateScreen, type ScreenSuggestion } from './screen';
+import { combinedSuggestion, fieldSources, passKey, SCREEN_FIELDS, validateScreen, type ScreenField, type ScreenSuggestion } from './screen';
 import { parsePatentCsv } from './importCsv';
 import { readXlsxAsCsv } from './xlsxImport';
 import { validateQueryPlan, type QueryPlan } from './query';
@@ -47,13 +47,13 @@ export const acceptSuggestions = (projectId: string, ids: string[]) => saveWorks
   let out = v;
   for (const id of ids) {
     const r = reviewFor(out, id);
-    const x = r.screening?.title ?? r.screening?.abstract ?? r.screening?.claims;
+    const x = combinedSuggestion(r.screening);
     if (!x || x.accepted) continue;
     const grade = suggestionGrade(x);
     out = patch(out, id, {
       grade, relevance: gradeRelevance[grade], stage: x.stage,
       normalizedTitle: r.normalizedTitle || x.suggestedTitle || undefined,
-      screening: { ...r.screening, [x.stage]: { ...x, accepted: true } },
+      screening: Object.fromEntries(Object.entries(r.screening ?? {}).map(([k, y]) => [k, { ...y, accepted: true }])),
     });
   }
   return out;
@@ -106,28 +106,46 @@ const needRealAI = (provider: AIProvider) => {
 
 const profileText = (s: PatentWorkspaceState) => (s.profile ?? []).filter((x) => x.value.trim()).map((x) => x.label + '：' + x.value.trim()).join('；');
 
-/** AI 初審（標題＋摘要）：每次最多 30 件，五件一批；只建立建議，不自動移動卡片 */
-export async function screenBatch(project: Project, provider: AIProvider, papers: Paper[], chunks: Chunk[], onProgress: (t: string) => void) {
+export type ScreenScope = 'pending' | 'recheck';
+/**
+ * AI 判讀：使用者挑欄位（可以多輪、每輪不同欄位）。AI 依技術語意判斷，不是比對關鍵字。
+ * pending＝還沒分等級的；recheck＝連同 C、D 再看一次，抓之前漏掉的。每次最多 50 件，五件一批；只建立建議，不自動移動卡片。
+ */
+export async function screenBatch(project: Project, provider: AIProvider, papers: Paper[], chunks: Chunk[], onProgress: (t: string) => void, fields: ScreenField[] = ['title', 'dwpiTitle', 'abstract', 'dwpiAbstract'], scope: ScreenScope = 'pending') {
   needRealAI(provider);
+  if (!fields.length) throw Error('至少選一個欄位給 AI 判讀');
   const s = project.patentWorkspace ?? emptyWorkspace();
-  const targets = papers.filter((p) => { const r = reviewFor(s, p.id); return r.relevance === 'pending' && !r.grade && !r.screening?.title && !r.screening?.abstract; }).slice(0, 30);
-  if (!targets.length) throw Error('「待審」欄裡沒有尚未初審的專利');
-  const stage = 'abstract' as const;
-  for (let i = 0; i < targets.length; i += 5) {
-    const inputs = targets.slice(i, i + 5).map((p) => screenSources(p, chunks, stage));
-    onProgress('AI 初審 ' + (i + 1) + '–' + Math.min(i + 5, targets.length) + ' / ' + targets.length);
-    const scope = [project.aim ?? '', profileText(s) && '自身技術輪廓：' + profileText(s)].filter(Boolean).join('\n');
-    const result = await runAI(provider, project.id, { task: 'patent_screen', input: { topic: project.topic || project.name, scope, documents: inputs }, validate: (v) => validateScreen(v, inputs) });
+  const key = passKey(fields);
+  const inScope = (r: PatentReview) => (scope === 'pending' ? !r.grade && r.relevance === 'pending' : !r.starred && (!r.grade || r.grade === 'C' || r.grade === 'D'));
+  const candidates = papers.filter((p) => { const r = reviewFor(s, p.id); return inScope(r) && !r.screening?.[key]; });
+  const inputs = candidates.map((p) => fieldSources(p, chunks, fields, reviewFor(s, p.id).normalizedTitle)).filter((x) => x.sources.length).slice(0, 50);
+  if (!inputs.length) throw Error(candidates.length ? '這些專利都沒有你選的欄位內容，換個欄位試試' : '範圍內的專利都已經用這組欄位判讀過了');
+  const scopeText = [project.aim ?? '', profileText(s) && '自身技術輪廓：' + profileText(s)].filter(Boolean).join('\n');
+  const fieldNames = fields.map((f) => SCREEN_FIELDS.find((x) => x.id === f)?.label ?? f);
+  let model = '';
+  for (let i = 0; i < inputs.length; i += 5) {
+    const batch = inputs.slice(i, i + 5);
+    onProgress('AI 判讀（' + fieldNames.join('＋') + '）' + (i + 1) + '–' + Math.min(i + 5, inputs.length) + ' / ' + inputs.length);
+    const result = await runAI(provider, project.id, { task: 'patent_screen', input: { topic: project.topic || project.name, scope: scopeText, fields: fieldNames, documents: batch }, validate: (v) => validateScreen(v, batch) });
+    model = result.model;
     await saveWorkspace(project.id, (v) => {
       let out = v;
       for (const item of result.data) {
         const old = reviewFor(out, item.paperId);
-        out = patch(out, item.paperId, { screening: { ...old.screening, [stage]: { ...item.suggestion, at: new Date().toISOString(), model: result.model } } });
+        out = patch(out, item.paperId, { screening: { ...old.screening, [key]: { ...item.suggestion, key, fields, at: new Date().toISOString(), model: result.model } } });
       }
       return out;
     });
   }
-  return targets.length;
+  await saveWorkspace(project.id, (v) => ({ ...v, screenPasses: [...(v.screenPasses ?? []), { key, fields, at: new Date().toISOString(), model, count: inputs.length, scope }] }));
+  return inputs.length;
+}
+
+/** 把專利移出這個專案（不影響其他專案）；連同審閱紀錄一起刪除 */
+export async function removePapers(projectId: string, ids: string[]) {
+  for (const id of ids) await removeFromPool(projectId, id);
+  await saveWorkspace(projectId, (v) => { const reviews = { ...v.reviews }; for (const id of ids) delete reviews[id]; return { ...v, reviews }; });
+  return ids.length;
 }
 
 /** AI 建議分類字典：從已納入（或全部）專利抽 30 件，產生新版本草案，需人工核准 */

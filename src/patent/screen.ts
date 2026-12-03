@@ -22,3 +22,49 @@ export function validateScreen(raw:unknown,inputs:Input[]):{paperId:string;sugge
  }
  if(!out.length)throw Error('沒有可用初審建議');return out;
 }
+
+// ---- 依欄位判讀（可多輪） ----
+// 使用者自己挑 AI 要讀哪些欄位；每種欄位組合是一輪，結果分開保存。
+// 多輪合併時採「寧可多留」：任何一輪認為相關就建議納入，避免只看單一欄位而漏掉。
+export type ScreenField = 'title' | 'dwpiTitle' | 'abstract' | 'dwpiAbstract' | 'claims' | 'classes';
+export const SCREEN_FIELDS: { id: ScreenField; label: string; hint: string }[] = [
+  { id: 'title', label: '原始標題', hint: '最快，但標題常常寫得很模糊' },
+  { id: 'dwpiTitle', label: 'DWPI／整理標題', hint: 'DWPI 改寫過的標題，通常比原標題清楚' },
+  { id: 'abstract', label: '原始摘要', hint: '申請人自己寫的摘要' },
+  { id: 'dwpiAbstract', label: 'DWPI 摘要', hint: 'Novelty／Use／Advantage，最適合判斷技術重點' },
+  { id: 'claims', label: '請求項', hint: '保護範圍；Excel 要匯出 Claims 欄' },
+  { id: 'classes', label: 'IPC／CPC', hint: '分類號，補抓用詞不同但技術相同的專利' },
+];
+export const passKey = (fields: ScreenField[]) => [...fields].sort().join('+');
+export const passLabel = (key: string) => key.split('+').map((k) => SCREEN_FIELDS.find((f) => f.id === k)?.label ?? ({ title: '標題', abstract: '標題＋摘要', claims: '請求項' } as Record<string, string>)[k] ?? k).join('＋');
+
+export function fieldSources(p: Paper, chunks: Chunk[], fields: ScreenField[], normalizedTitle?: string) {
+  const mine = chunks.filter((c) => c.paperId === p.id);
+  const src: { sourceId: string; text: string }[] = [];
+  const has = (f: ScreenField) => fields.includes(f);
+  if (has('title') && p.title) src.push({ sourceId: 'title:' + p.id, text: p.title });
+  if (has('dwpiTitle') && normalizedTitle) src.push({ sourceId: 'dwpititle:' + p.id, text: normalizedTitle });
+  if (has('abstract')) src.push(...mine.filter((c) => c.section === 'abstract' && c.xmlParagraphId !== 'imported-dwpi').slice(0, 3).map((c) => ({ sourceId: c.id, text: c.text.slice(0, 2500) })));
+  if (has('dwpiAbstract')) src.push(...mine.filter((c) => c.xmlParagraphId === 'imported-dwpi').slice(0, 2).map((c) => ({ sourceId: c.id, text: c.text.slice(0, 2500) })));
+  if (has('claims')) src.push(...mine.filter((c) => c.section === 'claims').slice(0, 15).map((c) => ({ sourceId: c.id, text: c.text.slice(0, 2500) })));
+  if (has('classes') && (p.patent?.ipc?.length || p.patent?.cpc?.length)) src.push({ sourceId: 'classes:' + p.id, text: ['IPC: ' + (p.patent?.ipc ?? []).join(', '), 'CPC: ' + (p.patent?.cpc ?? []).join(', ')].join('\n') });
+  const stage: ScreenStage = has('claims') ? 'claims' : has('abstract') || has('dwpiAbstract') ? 'abstract' : 'title';
+  return { paperId: p.id, publication: publicationKey(p), stage, sources: src };
+}
+
+/** 有幾件專利具備這個欄位（給使用者挑欄位時參考） */
+export function fieldCoverage(papers: Paper[], chunks: Chunk[], titles: Record<string, string | undefined>) {
+  const out = {} as Record<ScreenField, number>;
+  for (const f of SCREEN_FIELDS) out[f.id] = papers.filter((p) => fieldSources(p, chunks, [f.id], titles[p.id]).sources.length > 0).length;
+  return out;
+}
+
+export type ScreenMap = Record<string, ScreenSuggestion & { key?: string; fields?: string[] }>;
+const rank = { included: 2, uncertain: 1, excluded: 0 } as const;
+/** 合併各輪判讀：取最「相關」的那一輪（寧可多留，不要漏掉） */
+export function combinedSuggestion(screening: ScreenMap | undefined): (ScreenSuggestion & { rounds: number; accepted?: boolean }) | null {
+  const all = Object.values(screening ?? {}).filter((x): x is ScreenSuggestion => !!x);
+  if (!all.length) return null;
+  const best = [...all].sort((a, b) => rank[b.decision] - rank[a.decision] || b.at.localeCompare(a.at))[0];
+  return { ...best, rounds: all.length, accepted: all.every((x) => x.accepted) };
+}

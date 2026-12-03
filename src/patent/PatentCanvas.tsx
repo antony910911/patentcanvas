@@ -14,9 +14,11 @@ import {
 } from './model';
 import {
   acceptSuggestions, addBranch, approveTaxonomy, classifyBatch, importPatentText, moveTag,
-  proposeTaxonomy, screenBatch, setGrade, setNote, setProfile, setStar, toggleTag,
+  proposeTaxonomy, removePapers, screenBatch, setGrade, setNote, setProfile, setStar, toggleTag,
 } from './actions';
 import { SAMPLE_SOURCE, sampleCsv } from './sample';
+import { combinedSuggestion, fieldCoverage, passKey, passLabel, SCREEN_FIELDS, type ScreenField } from './screen';
+import { Dialog } from '../components/ui';
 import './canvas.css';
 
 interface Lane { id: string; title: string; hint: string; color: string }
@@ -46,7 +48,7 @@ function flatten(nodes: Taxon[], dim: Dimension): { node: Taxon; label: string }
   return out;
 }
 
-const suggestionOf = (r: PatentReview) => r.screening?.abstract ?? r.screening?.title ?? r.screening?.claims;
+const suggestionOf = (r: PatentReview) => combinedSuggestion(r.screening);
 const DRAG = 'application/x-patent-card';
 type Tier = 'top' | 'bottom';
 
@@ -126,6 +128,8 @@ export default function PatentCanvas({ project, onNavigate }: { project: Project
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState('');
   const [profileOpen, setProfileOpen] = useState(false);
+  const [screening, setScreening] = useState(false);
+  const [confirmDel, setConfirmDel] = useState(false);
   const [lowerOpen, setLowerOpen] = useState(true);
   const [query, setQuery] = useState('');
   const [newBranch, setNewBranch] = useState<string | null>(null);
@@ -201,7 +205,7 @@ export default function PatentCanvas({ project, onNavigate }: { project: Project
         <ProfileCard project={project} state={s} open={profileOpen} onToggle={() => setProfileOpen((v) => !v)} />
         <span className="kb-funnel" title="專利收斂漏斗">專利池 <b>{counts.total}</b> → 納入 <b>{counts.included}</b> → 關鍵 <b>{counts.key}</b></span>
         <span className="spacer" />
-        <button className="btn" disabled={!!busy} onClick={() => void run('AI 初審', async () => { const n = await screenBatch(project, provider, papers, allChunks, setBusy); toast('已為 ' + n + ' 件專利建立初審建議；按卡片上的 ✓ 採用'); })}>🧭 AI 初審</button>
+        <button className="btn" disabled={!!busy || !papers.length} onClick={() => setScreening(true)}>🧭 AI 判讀</button>
         <button className="btn" disabled={!!busy || !pendingSug.length} onClick={() => void run('採用 AI 建議', () => acceptSuggestions(project.id, pendingSug.map((p) => p.id)))}>✓ 全部採用（{pendingSug.length}）</button>
         {busy && <span className="badge warn" role="status">{busy}…</span>}
         <button className="btn primary" onClick={() => onNavigate('import')}>＋ 匯入專利</button>
@@ -236,7 +240,10 @@ export default function PatentCanvas({ project, onNavigate }: { project: Project
                 return (
                   <Column key={lane.id} lane={lane} count={list.length} onDrop={dropTop(lane.id)}
                     folded={lane.id === 'D' || foldDone ? { label: lane.id === 'D' ? '已排除' : '已分類', cards: done.map((p) => card(p, 'top')) } : undefined}
-                    footer={lane.id === 'pending' ? addFooter : undefined}>
+                    footer={lane.id === 'pending' ? addFooter : lane.id === 'D' && list.length ? (
+                      confirmDel
+                        ? <div className="kb-confirm"><span>刪除這 {list.length} 件？審閱紀錄也會一起刪掉</span><button className="btn small danger" onClick={() => { setConfirmDel(false); void run('刪除', async () => { await removePapers(project.id, list.map((p) => p.id)); toast('已移出 ' + list.length + ' 件專利'); }); }}>確定刪除</button><button className="btn small ghost" onClick={() => setConfirmDel(false)}>取消</button></div>
+                        : <button className="kb-add" onClick={() => setConfirmDel(true)}>🗑 刪除所有已排除（{list.length}）</button>) : undefined}>
                     {open.map((p) => card(p, 'top'))}
                   </Column>
                 );
@@ -286,6 +293,8 @@ export default function PatentCanvas({ project, onNavigate }: { project: Project
       </div>
 
       {sel && <DetailPanel project={project} state={s} paper={sel} onClose={() => setSelected(null)} run={run} />}
+      {screening && <ScreenDialog project={project} state={s} papers={papers} chunks={allChunks} busy={busy} onClose={() => setScreening(false)}
+        onRun={(fields, scope) => void run('AI 判讀', async () => { const n = await screenBatch(project, provider, papers, allChunks, setBusy, fields, scope); setScreening(false); toast('已判讀 ' + n + ' 件；卡片上的「AI 建議」按一下就採用，或按「全部採用」'); })} />}
     </div>
   );
 }
@@ -322,6 +331,8 @@ function DetailPanel({ project, state, paper, onClose, run }: { project: Project
   const sug = suggestionOf(r);
   const lane = laneOf(r);
   const [note, setNoteText] = useState(r.note);
+  const [del, setDel] = useState(false);
+  useEffect(() => setDel(false), [paper.id]);
   useEffect(() => setNoteText(r.note), [paper.id, r.note]);
   const tags = r.classificationVersion === state.taxonomy.version ? r.tags : [];
   return (
@@ -349,12 +360,17 @@ function DetailPanel({ project, state, paper, onClose, run }: { project: Project
       {sug && (
         <section className="pc-sug">
           <div className="pc-sug-head">
-            <strong>AI 初審：{sug.decision === 'included' ? '建議納入' : sug.decision === 'excluded' ? '建議排除' : '不確定'}</strong>
+            <strong>AI 判讀：{sug.decision === 'included' ? '建議納入' : sug.decision === 'excluded' ? '建議排除' : '不確定'}{sug.rounds > 1 ? '（' + sug.rounds + ' 輪合併）' : ''}</strong>
             {sug.accepted ? <span className="badge ok">已採用</span> : <button className="btn small primary" onClick={() => void run('採用 AI 建議', () => acceptSuggestions(project.id, [paper.id]))}>採用</button>}
           </div>
-          <p>{sug.reason}</p>
-          {sug.evidence.map((e, i) => <blockquote key={i}>「{e.quote}」</blockquote>)}
-          <p className="small muted">{sug.model} · 只讀了{sug.stage === 'title' ? '標題' : sug.stage === 'abstract' ? '標題與摘要' : '請求項'}</p>
+          {Object.entries(r.screening ?? {}).sort((a, b) => b[1].at.localeCompare(a[1].at)).map(([k, x]) => (
+            <div key={k} className="pc-round">
+              <div className="small"><b className={'pc-dec ' + x.decision}>{x.decision === 'included' ? '相關' : x.decision === 'excluded' ? '無關' : '不確定'}</b>　讀了：{passLabel(x.key ?? k)}</div>
+              <p>{x.reason}</p>
+              {x.evidence.map((e, i) => <blockquote key={i}>「{e.quote}」</blockquote>)}
+            </div>
+          ))}
+          <p className="small muted">多輪結果以「最相關」的那一輪為準，避免只看單一欄位而漏掉。</p>
         </section>
       )}
 
@@ -383,7 +399,58 @@ function DetailPanel({ project, state, paper, onClose, run }: { project: Project
         <h3>審閱筆記</h3>
         <textarea value={note} onChange={(e) => setNoteText(e.target.value)} onBlur={() => note !== r.note && void setNote(project.id, paper.id, note)} placeholder="判斷理由、要再確認的請求項、和自身技術的差異…" />
       </section>
+
+      <section className="pc-danger">
+        {del
+          ? <div className="row"><span className="small">從這個專案移除這件專利（審閱紀錄一併刪除）？</span><button className="btn small danger" onClick={() => void run('刪除', async () => { await removePapers(project.id, [paper.id]); onClose(); })}>確定移除</button><button className="btn small ghost" onClick={() => setDel(false)}>取消</button></div>
+          : <button className="btn small ghost" onClick={() => setDel(true)}>🗑 從專案移除</button>}
+      </section>
     </aside>
   );
 }
 
+
+/** AI 判讀設定：挑欄位、挑範圍；列出已經跑過的輪次 */
+function ScreenDialog({ project, state, papers, chunks, busy, onClose, onRun }: {
+  project: Project; state: PatentWorkspaceState; papers: Paper[]; chunks: import('../domain/types').Chunk[]; busy: string;
+  onClose: () => void; onRun: (fields: ScreenField[], scope: 'pending' | 'recheck') => void;
+}) {
+  const titles = Object.fromEntries(papers.map((p) => [p.id, reviewFor(state, p.id).normalizedTitle]));
+  const cov = useMemo(() => fieldCoverage(papers, chunks, titles), [papers, chunks]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [fields, setFields] = useState<ScreenField[]>(() => (['title', 'dwpiTitle', 'abstract', 'dwpiAbstract'] as ScreenField[]).filter((f) => cov[f] > 0));
+  const [scope, setScope] = useState<'pending' | 'recheck'>('pending');
+  const key = passKey(fields);
+  const inScope = papers.filter((p) => { const r = reviewFor(state, p.id); return scope === 'pending' ? !r.grade && r.relevance === 'pending' : !r.starred && (!r.grade || r.grade === 'C' || r.grade === 'D'); });
+  const todo = inScope.filter((p) => !reviewFor(state, p.id).screening?.[key]).length;
+  const toggle = (f: ScreenField) => setFields((x) => (x.includes(f) ? x.filter((y) => y !== f) : [...x, f]));
+  return (
+    <Dialog title="AI 判讀" onClose={onClose}>
+      <p className="small muted" style={{ marginTop: 0 }}>AI 會依「{project.topic || project.name}」和你的自身技術輪廓，理解每件專利實際的技術內容來判斷相關性（語意判讀，不是比對關鍵字）。只產生建議，卡片不會自動移動。</p>
+      <h4 className="pc-dlg-h">讀哪些欄位</h4>
+      <div className="pc-fields">
+        {SCREEN_FIELDS.map((f) => (
+          <label key={f.id} className={'pc-field' + (fields.includes(f.id) ? ' on' : '') + (cov[f.id] ? '' : ' off')}>
+            <input type="checkbox" checked={fields.includes(f.id)} disabled={!cov[f.id]} onChange={() => toggle(f.id)} />
+            <span><b>{f.label}</b><small>{cov[f.id] ? cov[f.id] + '/' + papers.length + ' 件有' : '匯入檔沒有這欄'} · {f.hint}</small></span>
+          </label>
+        ))}
+      </div>
+      <h4 className="pc-dlg-h">判讀範圍</h4>
+      <div className="stack" style={{ gap: 6 }}>
+        <label className="row small"><input type="radio" checked={scope === 'pending'} onChange={() => setScope('pending')} /> 還沒分等級的專利</label>
+        <label className="row small"><input type="radio" checked={scope === 'recheck'} onChange={() => setScope('recheck')} /> 連同 C 待確認、D 排除再看一次（換欄位補抓漏掉的）</label>
+      </div>
+      {(state.screenPasses ?? []).length > 0 && <>
+        <h4 className="pc-dlg-h">已跑過的輪次</h4>
+        <ul className="pc-passes">{[...(state.screenPasses ?? [])].reverse().slice(0, 6).map((x, i) => <li key={i}><b>{passLabel(x.key)}</b> · {x.count} 件 · {x.scope === 'recheck' ? '複查' : '初審'} · {new Date(x.at).toLocaleString()}</li>)}</ul>
+        <p className="small muted">建議第二輪換不同欄位（例如第一輪讀標題＋摘要，第二輪讀請求項或分類號）並選「再看一次」。同一件專利多輪結果以最相關的那輪為準。</p>
+      </>}
+      <div className="row" style={{ marginTop: 14 }}>
+        <span className="small muted">這組欄位還有 {todo} 件沒判讀{todo > 50 ? '（每次 50 件，可以再按一次）' : ''}</span>
+        <span className="spacer" style={{ flex: 1 }} />
+        <button className="btn ghost" onClick={onClose}>取消</button>
+        <button className="btn primary" disabled={!!busy || !fields.length || !todo} onClick={() => onRun(fields, scope)}>{busy ? busy + '…' : '開始判讀'}</button>
+      </div>
+    </Dialog>
+  );
+}
