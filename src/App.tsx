@@ -177,7 +177,7 @@ function Workspace() {
         </div>
       )}
       <div className="topbar">
-        <button className="btn ghost" onClick={() => setLeftOpen((v) => !v)} aria-label="切換文獻池" title="文獻池">☰ 文獻池</button>
+        {(!patentView||!project)&&<button className="btn ghost" onClick={() => setLeftOpen((v) => !v)} aria-label="切換文獻池" title="文獻池">☰ 文獻池</button>}
         <span className="brand">
           <span className="brand-logo" aria-hidden="true">
             <i style={{ background: 'var(--p-map)' }} /><i style={{ background: 'var(--p-method)' }} />
@@ -235,7 +235,7 @@ function Workspace() {
         <button className="btn ghost" onClick={() => setSettingsOpen(true)} title="外觀、AI 模型、跨裝置同步與文獻資料庫設定">
           ⚙️ 設定<span className={'badge' + (provider.isMock ? ' mock' : '')} style={{ marginLeft: 6 }}>{provider.isMock ? 'AI: MOCK' : `AI: ${provider.id === 'gemini' ? 'Gemini' : provider.id === 'handoff' ? '轉交' : 'Ollama'}`}</span>
         </button>
-        <button className="btn ghost" onClick={() => setRightOpen((v) => !v)} aria-label="切換證據面板">證據 ☰</button>
+        {!patentView&&<button className="btn ghost" onClick={() => setRightOpen((v) => !v)} aria-label="切換證據面板">證據 ☰</button>}
       </div>
 
       {project && patentView ? <PatentWorkspace key={project.id} project={project} onSettings={()=>setSettingsOpen(true)} onResearch={()=>setPatentView(false)} /> : <div className={mainCls} style={{ ...(leftW ? { '--left-w': `${leftW}px` } : {}), ...(rightW ? { '--right-w': `${rightW}px` } : {}) } as React.CSSProperties}>

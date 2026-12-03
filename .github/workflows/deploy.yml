@@ -1,0 +1,46 @@
+name: Deploy to Cloudflare
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: patentcanvas-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - name: Check deployment credentials
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in repository Actions secrets." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Prepare dedicated Patent Canvas D1 database
+        run: node scripts/cf-prepare.mjs
+      - name: Apply D1 migrations
+        run: npx --yes wrangler@4.160.0 d1 migrations apply patentcanvas --remote
+      - name: Deploy Patent Canvas
+        run: |
+          set -o pipefail
+          npx --yes wrangler@4.160.0 deploy 2>&1 | tee app.log
+          url=$(grep -oE 'https://patentcanvas\.[a-z0-9.-]+\.workers\.dev' app.log | head -1 || true)
+          {
+            echo "### Patent Canvas deployed"
+            echo ""
+            echo "App: ${url:-See Cloudflare Workers & Pages > patentcanvas}"
+            echo ""
+            echo "D1: patentcanvas"
+          } >> "$GITHUB_STEP_SUMMARY"

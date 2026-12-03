@@ -2,6 +2,10 @@
 
 獨立的專利情報、技術分類及研發布局分析工作台。核心沿用 [Research Canvas](https://github.com/antony910911/researchcanvas)：React / TypeScript / Vite、React Flow、Dexie、AI Provider、Evidence Gate、Cloudflare Worker 及同步機制。
 
+## GitHub 一鍵部署（手動觸發）
+
+在此 repo 的 Settings → Secrets and variables → Actions 新增 `CLOUDFLARE_API_TOKEN`（Workers Scripts Edit、D1 Edit）與 `CLOUDFLARE_ACCOUNT_ID`。開啟 Actions → Deploy to Cloudflare → Run workflow，選 main。流程會測試、建置、建立獨立 patentcanvas D1、套用 migration 並部署 Worker；成功網址在 Summary 或 Cloudflare Workers & Pages。預設只有手動觸發，不會在 push 時自動發布。
+
 ## 快速開始
 
 - Node.js 22：`npm ci`、`npm run dev`；`npm test`、`npm run build`。
