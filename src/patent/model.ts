@@ -1,3 +1,4 @@
+import type { StrategySnapshot } from './strategy';
 import type { FamilySnapshot, LegalEvent, PatentReference } from './epoExtended';
 import type { Paper, Chunk } from '../domain/types';
 import { locateQuote } from '../evidence/normalize';
@@ -20,7 +21,8 @@ export interface PatentReview {
   citations?:{checkedAt:string;refs:PatentReference[]};
   legal?:{status:string; checkedAt:string; source:string};
 }
-export interface PatentWorkspaceState { taxonomy:Taxonomy; history:Taxonomy[]; reviews:Record<string,PatentReview> }
+export interface PatentBoardState {positions:Record<string,{x:number;y:number}>;edges:{id:string;source:string;target:string}[];groups:Record<string,string>}
+export interface PatentWorkspaceState { board?:PatentBoardState; strategy?:StrategySnapshot; taxonomy:Taxonomy; history:Taxonomy[]; reviews:Record<string,PatentReview> }
 export const emptyTaxonomy = ():Taxonomy => ({version:1,approved:false,nodes:[],at:Date.now()});
 export const emptyWorkspace = ():PatentWorkspaceState => ({taxonomy:emptyTaxonomy(),history:[],reviews:{}});
 export const emptyReview = ():PatentReview => ({relevance:'pending',stage:'title',starred:false,note:'',tags:[]});
