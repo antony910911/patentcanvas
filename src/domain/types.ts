@@ -30,7 +30,7 @@ export interface Project extends Base {
   aim?: string;
 }
 
-export type SourceId = 'mock' | 'pubmed' | 'europepmc' | 'openalex' | 'pubmed+europepmc' | 'crossref' | 'pdf' | 'epo';
+export type SourceId = 'mock' | 'pubmed' | 'europepmc' | 'openalex' | 'pubmed+europepmc' | 'crossref' | 'pdf' | 'epo' | 'patent-import';
 
 export interface KeywordSet {
   concepts: string[];
@@ -96,6 +96,7 @@ export interface PatentInfo {
   cpc?: string[];
   applicationDate?: string | null;
   priorityDate?: string | null;
+  importSource?: string;
 }
 
 export type Section =

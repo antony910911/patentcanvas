@@ -56,6 +56,7 @@ export function validateTaxonomy(v:unknown):Taxon[]{
   const a=obj(v).nodes;if(!Array.isArray(a)||a.length>100||!a.length)throw Error('分類節點必須為 1–100 筆');
   const nodes=a.map(x=>{const o=obj(x);if(typeof o.id!=='string'||!o.id||typeof o.name!=='string'||!o.name.trim()||!dimensions.includes(o.dimension as Dimension))throw Error('無效分類節點');return {id:o.id,dimension:o.dimension as Dimension,name:o.name.trim(),parentId:typeof o.parentId==='string'?o.parentId:null};});
   if(new Set(nodes.map(n=>n.id)).size!==nodes.length)throw Error('重複分類 ID');
+  if(new Set(nodes.map(n=>n.dimension+':'+n.name)).size!==nodes.length)throw Error('同維度分類名稱重複');
   for(const n of nodes){const seen=new Set([n.id]);let parent=n.parentId;while(parent){const p=nodes.find(x=>x.id===parent&&x.dimension===n.dimension);if(!p||seen.has(parent))throw Error('分類樹的父節點不存在或有循環');seen.add(parent);parent=p.parentId;}}
   return nodes;
 }

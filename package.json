@@ -8,8 +8,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b",
-    "test": "vitest run",
-    "build:docs": "node scripts/build-docs.mjs"
+    "test": "vitest run"
   },
   "dependencies": {
     "@xyflow/react": "^12.12.1",
