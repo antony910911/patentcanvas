@@ -13,8 +13,11 @@ export const axisNames: Record<Axis,string> = {...dimensionNames, applicant:'申
 export interface Taxon { id:string; dimension:Dimension; name:string; parentId:string|null }
 export interface Taxonomy { version:number; approved:boolean; nodes:Taxon[]; at:number }
 export interface PatentTag { taxonId:string; chunkId:string|null; quote:string; confirmed:boolean; source:'ai'|'manual' }
+/** 白板篩選等級（PDF 第五節）：A 核心相關、B 相關／替代技術、C 待確認、D 明顯無關（排除但保留紀錄） */
+export type Grade='A'|'B'|'C'|'D';
 export interface PatentReview {
   relevance:'pending'|'included'|'excluded';
+  grade?:Grade;
   stage:'title'|'abstract'|'claims';
   starred:boolean; note:string; normalizedTitle?:string;
   classificationVersion?:number; tags:PatentTag[];
@@ -26,7 +29,9 @@ export interface PatentReview {
   legal?:{status:string; checkedAt:string; source:string};
 }
 export interface PatentBoardState {positions:Record<string,{x:number;y:number}>;edges:{id:string;source:string;target:string}[];groups:Record<string,string>}
-export interface PatentWorkspaceState { landscape?:LandscapeSnapshot; board?:PatentBoardState; strategy?:StrategySnapshot; taxonomy:Taxonomy; history:Taxonomy[]; reviews:Record<string,PatentReview> }
+/** 自身技術輪廓（PDF 第八節）：逐項描述自己的研發方向，供篩選、分類與比對時參考 */
+export interface ProfileItem { label:string; value:string }
+export interface PatentWorkspaceState { profile?:ProfileItem[]; landscape?:LandscapeSnapshot; board?:PatentBoardState; strategy?:StrategySnapshot; taxonomy:Taxonomy; history:Taxonomy[]; reviews:Record<string,PatentReview> }
 export const emptyTaxonomy = ():Taxonomy => ({version:1,approved:false,nodes:[],at:Date.now()});
 export const emptyWorkspace = ():PatentWorkspaceState => ({taxonomy:emptyTaxonomy(),history:[],reviews:{}});
 export const emptyReview = ():PatentReview => ({relevance:'pending',stage:'title',starred:false,note:'',tags:[]});
@@ -83,3 +88,11 @@ export function validateTags(v:unknown,taxonomy:Taxonomy,chunks:Chunk[]):PatentT
   return out;
 }
 export const csv = (rows:(string|number)[][])=>'\uFEFF'+rows.map(row=>row.map(v=>{let s=String(v);if(/^[\s]*[=+@-]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';}).join(',')).join('\r\n');
+
+export const gradeRelevance:Record<Grade,PatentReview['relevance']>={A:'included',B:'included',C:'pending',D:'excluded'};
+/** 卡片所在的篩選欄；等級與相關性不一致時（例如在表格改過相關性）以相關性為準 */
+export function laneOf(r:PatentReview):Grade|'pending'{
+  if(r.grade&&gradeRelevance[r.grade]===r.relevance)return r.grade;
+  return r.relevance==='included'?'B':r.relevance==='excluded'?'D':'pending';
+}
+export const defaultProfile=():ProfileItem[]=>['技術目的','核心材料','製程','應用場域／料源','操作方法','潛在機制','預期功效'].map(label=>({label,value:''}));

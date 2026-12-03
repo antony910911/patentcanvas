@@ -36,7 +36,7 @@ const patentSource={...epoSource,search:(q:Parameters<typeof epoSource.search>[0
 const axes=Object.keys(axisNames) as Axis[];
 const md=(s:string)=>s.replace(/[\r\n]+/g,' ').replaceAll('|','\\|');
 
-export default function PatentWorkspace({project,onSettings,onResearch}:{project:Project;onSettings:()=>void;onResearch:()=>void}){
+export default function PatentWorkspace({project,onSettings,onResearch,onCanvas,initialTab}:{project:Project;onSettings:()=>void;onResearch:()=>void;onCanvas?:()=>void;initialTab?:string}){
   const toast=useToast();
   const provider=getActiveProvider();
   const s=project.patentWorkspace??emptyWorkspace();
@@ -44,7 +44,7 @@ export default function PatentWorkspace({project,onSettings,onResearch}:{project
   const runs=useLiveQuery(()=>db.searchRuns.where('projectId').equals(project.id).toArray(),[project.id])??[];
   const papers=(data?.papers??[]).filter(p=>!!p.patent);
   const included=papers.filter(p=>reviewFor(s,p.id).relevance==='included');
-  const [tab,setTab]=useState<Tab>('分析流程');
+  const [tab,setTab]=useState<Tab>(tabs.includes(initialTab as Tab)?initialTab as Tab:'分析流程');
   const [topic,setTopic]=useState(project.topic||project.name);
   const [query,setQuery]=useState('');
   const [rawCql,setRawCql]=useState(false);
@@ -220,7 +220,7 @@ export default function PatentWorkspace({project,onSettings,onResearch}:{project
   const selectedChunks=selectedPaper?chunks(selectedPaper.id):[];
   const validTags=current?.classificationVersion===s.taxonomy.version?current.tags:[];
   return <div className="pc-workspace">
-    <header className="pc-header"><div><div className="pc-kicker">PATENT CANVAS / 專利布局分析</div><h1>{project.name}</h1><p className="muted">{topic} · EPO / CSV 公開文件 · 人工審閱與證據追溯</p></div><div className="pc-header-actions"><button className="btn" onClick={onResearch}>進入 RC 研究白板</button><button className="btn" onClick={onSettings}>AI／EPO 設定</button></div></header>
+    <header className="pc-header"><div><div className="pc-kicker">PATENT CANVAS / 專利布局分析</div><h1>{project.name}</h1><p className="muted">{topic} · EPO / CSV 公開文件 · 人工審閱與證據追溯</p></div><div className="pc-header-actions">{onCanvas&&<button className="btn primary" onClick={onCanvas}>← 回到專利白板</button>}<button className="btn" onClick={onResearch}>進入 RC 研究白板</button><button className="btn" onClick={onSettings}>AI／EPO 設定</button></div></header>
     <div className="pc-kpis">{[['公開文件',papers.length],['家族（暫計）',new Set(papers.map(familyKey)).size],['納入',included.length],['待初審',papers.filter(p=>reviewFor(s,p.id).relevance==='pending').length],['分類字典','v'+s.taxonomy.version+' / '+s.taxonomy.nodes.length]].map(([k,v])=><div key={k}><small>{k}</small><strong>{v}</strong></div>)}</div>
     <nav className="pc-tabs" aria-label="專利工作區">{tabs.map((t,i)=><button key={t} aria-current={tab===t?'page':undefined} className={tab===t?'active':''} onClick={()=>{setTab(t);setCell(null);}}><span className="pc-nav-index">{String(i+1).padStart(2,'0')}</span>{t}</button>)}</nav>
     <div className="pc-info">分析以納入專利為準；未知家族按文件暫計。DOCDB 家族統計不混入 INPADOC 擴展家族；低密度不是可申請或不侵權的法律判斷。{busy&&<strong role="status">　{busy}</strong>}</div>
