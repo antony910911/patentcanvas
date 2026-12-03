@@ -13,12 +13,12 @@ import type { LiteratureSource } from '../sources/types';
 import { runAI } from './ai';
 import { runSearch, suggestQuery } from './searchService';
 
-/** 每種研究目的的便利貼顏色（大地色系：石板藍、鼠尾草、赭黃、梅紫） */
+/** 每種研究目的的便利貼顏色（和設計稿一致：藍、綠、金、紫） */
 export const PURPOSE_NOTE_COLOR: Record<Purpose, string> = {
-  map: '#4f6d8f',
-  method: '#5e8a5a',
-  number: '#c08a2e',
-  gap: '#7a5c86',
+  map: '#2b5fae',
+  method: '#1f7a3d',
+  number: '#8f7d1c',
+  gap: '#5b4f99',
 };
 
 const NO_FILTERS = { yearFrom: null, yearTo: null, studyTypes: [], include: '', exclude: '' };

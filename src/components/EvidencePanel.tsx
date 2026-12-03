@@ -300,7 +300,7 @@ export default function EvidencePanel({ questionId, onClose }: { questionId: str
       </div>
 
       <Fold id="ev.meta" title={<>顏色與研究目的 <span className="muted" style={{ fontWeight: 600 }}>· {q.purposes.length ? q.purposes.map((t) => PURPOSES.find((p) => p.id === t.purpose)!.label).join('、') : '未設定'}</span></>}
-        extra={<span className="fold-dot" style={{ background: q.color ?? '#c96442' }} />}>
+        extra={<span className="fold-dot" style={{ background: q.color ?? '#2b5fae' }} />}>
         <div className="small muted" style={{ margin: '0 0 6px' }}>便利貼顏色</div>
         <NoteSwatches value={q.color} onChange={(c) => edit('換顏色', { color: c }, 'color:' + q.id)} />
         <div className="small muted" style={{ margin: '12px 0 6px' }}>研究目的（可多選；虛線＝AI 建議，點選即確認為手動）</div>

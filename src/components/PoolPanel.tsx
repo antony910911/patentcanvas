@@ -183,7 +183,7 @@ export default function PoolPanel({ project, onSelectNote, onOpenTopic, onFetchF
               <div className="used-in" title="這篇文獻被這些便利貼的答案引用（點一下跳到便利貼）">
                 {usedIn.get(p.id)!.map((q) => (
                   <button key={q.id} className="note-chip" onClick={() => onSelectNote(q.id)}>
-                    <i style={{ background: q.color ?? '#c96442' }} /><span>{q.text || '（空白問題）'}</span>
+                    <i style={{ background: q.color ?? '#2b5fae' }} /><span>{q.text || '（空白問題）'}</span>
                   </button>
                 ))}
               </div>

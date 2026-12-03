@@ -1,4 +1,4 @@
-import { BOARD_COLORS, BOARD_PATTERNS, FONTS, setLook, useLook } from '../look/look';
+import { BOARD_COLORS, BOARD_PATTERNS, FONTS, THEMES, setLook, useLook } from '../look/look';
 
 const SCALES = [
   { v: 0.9, label: '小' },
@@ -14,6 +14,14 @@ export default function LookSettings() {
   const box = { border: '1px solid var(--border)', borderRadius: 14, padding: 12 } as const;
   return (
     <div style={box} className="stack">
+      <div>
+        <div className="small" style={{ fontWeight: 600, color: 'var(--text-2)', marginBottom: 6 }}>介面主題</div>
+        <div className="row" style={{ gap: 6 }}>
+          {THEMES.map((t) => (
+            <button key={t.id} className={'chip' + (look.theme === t.id ? ' on' : '')} onClick={() => setLook({ theme: t.id })}>{t.label}</button>
+          ))}
+        </div>
+      </div>
       <div className="grid2">
         <label className="field"><span>字型</span>
           <select value={look.font} onChange={(e) => setLook({ font: e.target.value })}>
