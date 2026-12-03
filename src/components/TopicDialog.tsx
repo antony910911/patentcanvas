@@ -24,7 +24,7 @@ export default function TopicDialog({ project, onClose, onAdded }: { project: Pr
   const [kw, setKw] = useState<ExtractKeywordsOutput | null>(null);
   const [kwMock, setKwMock] = useState(false);
   const [filters, setFilters] = useState<SearchFilters>({ yearFrom: null, yearTo: null, studyTypes: [], include: '', exclude: '' });
-  const [sourceId, setSourceId] = useState('epo');
+  const [sourceId, setSourceId] = useState(project.mode==='research'?'pubmed+europepmc':'epo');
   const [limit, setLimit] = useState(25);
   const [totalsText, setTotalsText] = useState('');
   const [results, setResults] = useState<Paper[] | null>(null);

@@ -265,7 +265,11 @@ export async function fetchEpoClaims(p: PatentInfo, creds: EpoCreds): Promise<st
   const claimsSets = docs.flatMap((d) => arr(d.claims));
   const set = claimsSets.find((c) => c['@lang'] === 'EN') ?? claimsSets.find((c) => String(c['@lang']).toLowerCase() === 'en') ?? claimsSets[0];
   if (!set) return null;
-  const texts = arr(set.claim).flatMap((c) => arr(c['claim-text']).map(txt));
+  const texts = arr(set.claim).flatMap((c) => {
+    const parts=arr(c['claim-text']).map(txt).filter(Boolean);
+    if(parts.length>1&&parts.every(p=>/^\s*\d{1,3}\s*[.．、)]/.test(p)))return parts;
+    return [parts.join(' ')];
+  });
   // 有些專利把所有請求項放在同一段，用「1. … 2. …」分開
   const split = texts.length === 1 ? texts[0].split(/\s(?=\d{1,3}\s?\.\s+[A-Z])/) : texts;
   return split.map((t) => t.replace(/\s+/g, ' ').trim()).filter((t) => t.length > 3);

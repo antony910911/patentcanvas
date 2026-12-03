@@ -1,0 +1,67 @@
+// Read-only XLSX import. Never evaluates formulas or follows external relationships.
+const dec=new TextDecoder();
+const MAX_ENTRY=30_000_000,MAX_ARCHIVE=25_000_000;
+function safeName(s:string){return !s.startsWith('/')&&!s.split('/').includes('..')&&!s.includes('\\');}
+export async function unzipXlsx(buffer:ArrayBuffer):Promise<Map<string,string>>{
+ if(buffer.byteLength>MAX_ARCHIVE)throw Error('XLSX 太大，請分批（25 MB）');
+ const data=new Uint8Array(buffer),v=new DataView(buffer);let end=-1;
+ for(let i=data.length-22;i>=Math.max(0,data.length-65557);i--)if(v.getUint32(i,true)===0x06054b50&&i+22+v.getUint16(i+20,true)===data.length){end=i;break;}
+ if(end<0)throw Error('不是支援的 XLSX ZIP 檔案');
+ const count=v.getUint16(end+10,true),cd=v.getUint32(end+16,true);if(count>5000||cd>end)throw Error('不支援此 ZIP 結構');
+ const out=new Map<string,string>();let pos=cd,total=0;
+ for(let i=0;i<count;i++){
+  if(pos+46>end||v.getUint32(pos,true)!==0x02014b50)throw Error('XLSX 目錄損毀');
+  const flags=v.getUint16(pos+8,true),method=v.getUint16(pos+10,true),size=v.getUint32(pos+20,true),plain=v.getUint32(pos+24,true),n=v.getUint16(pos+28,true),extra=v.getUint16(pos+30,true),comment=v.getUint16(pos+32,true),offset=v.getUint32(pos+42,true);
+  if(pos+46+n+extra+comment>end)throw Error('XLSX 目錄損毀');
+  const name=dec.decode(data.subarray(pos+46,pos+46+n));pos+=46+n+extra+comment;
+  if(!safeName(name)||!(name.endsWith('.xml')||name.endsWith('.rels')))continue;
+  if(flags&1)throw Error('不支援加密 XLSX');if(plain>MAX_ENTRY||total+plain>60_000_000)throw Error('XLSX 解壓縮資料過大');
+  if(offset+30>cd||v.getUint32(offset,true)!==0x04034b50)throw Error('XLSX 檔案標頭損毀');
+  const start=offset+30+v.getUint16(offset+26,true)+v.getUint16(offset+28,true);if(start+size>cd)throw Error('XLSX 檔案資料損毀');
+  const bytes=data.slice(start,start+size);let result:Uint8Array;
+  if(method===0)result=bytes;
+  else if(method===8){
+   if(typeof DecompressionStream==='undefined')throw Error('瀏覽器不支援 XLSX 解壓縮；請更新或改用 CSV');
+   const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+   const reader=stream.getReader(),parts:Uint8Array[]=[];let length=0;
+   try{for(;;){const {done,value}=await reader.read();if(done)break;length+=value.length;if(length>plain||length>MAX_ENTRY)throw Error('XLSX 解壓縮超出宣告長度');parts.push(value);}}finally{await reader.cancel().catch(()=>{});}
+   result=new Uint8Array(length);let at=0;for(const p of parts){result.set(p,at);at+=p.length;}
+  }else throw Error('不支援的 XLSX 壓縮格式');
+  if(result.length!==plain)throw Error('XLSX 解壓縮長度錯誤');total+=plain;out.set(name,dec.decode(result));
+ }
+ return out;
+}
+function doc(text:string|undefined){if(!text)throw Error('XLSX 缺少必要 XML');if(/<!DOCTYPE|<!ENTITY/i.test(text))throw Error('不支援 XML DTD');const d=new DOMParser().parseFromString(text,'application/xml');if(d.getElementsByTagName('parsererror').length)throw Error('XLSX XML 格式錯誤');return d;}
+const els=(parent:Document|Element,name:string)=>Array.from(parent.getElementsByTagNameNS('*',name));
+const texts=(e:Element)=>els(e,'t').map(x=>x.textContent??'').join('');
+const col=(ref:string)=>{const m=/^([A-Z]+)[0-9]+$/.exec(ref);if(!m)return -1;return [...m[1]].reduce((n,c)=>n*26+c.charCodeAt(0)-64,0)-1;};
+const normalize=(v:string)=>v.toLowerCase().replace(/[\s_\-／/()（）]+/g,'');
+const dateHeaders=new Set(['publicationdate','applicationdate','prioritydate','公開日','申請日','優先權日']);
+function excelDate(value:string,year1904:boolean){if(!/^\d+(?:\.\d+)?$/.test(value))return value;const n=Number(value);if(n<1||n>100000||(!year1904&&n===60))return value;const base=year1904?Date.UTC(1904,0,1):Date.UTC(1899,11,n<60?31:30);return new Date(base+Math.floor(n)*86400000).toISOString().slice(0,10);}
+export function worksheetRows(files:Map<string,string>,wantedSheet=''):{sheet:string;rows:string[][]}{
+ const wb=doc(files.get('xl/workbook.xml')),rels=doc(files.get('xl/_rels/workbook.xml.rels'));const sheets=els(wb,'sheet');
+ const sheet=wantedSheet.trim()?sheets.find(s=>s.getAttribute('name')===wantedSheet.trim()):sheets[0];if(!sheet)throw Error('找不到工作表；可用工作表：'+sheets.map(s=>s.getAttribute('name')).join('、'));
+ const rid=sheet.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id')??sheet.getAttribute('r:id');
+ const rel=els(rels,'Relationship').find(e=>e.getAttribute('Id')===rid);const target=rel?.getAttribute('Target')??'';
+ if(!target||rel?.getAttribute('TargetMode')==='External')throw Error('不支援外部工作表');
+ const path=target.startsWith('/')?target.slice(1):'xl/'+target;if(!safeName(path))throw Error('不支援工作表路徑');
+ const ws=doc(files.get(path));const ss=files.get('xl/sharedStrings.xml');const shared=ss?els(doc(ss),'si').map(texts):[];
+ const rows:string[][]=[];const source=els(ws,'row');if(source.length>5001)throw Error('每次最多匯入 5000 筆，請分批');
+ const year1904=['1','true'].includes(els(wb,'workbookPr')[0]?.getAttribute('date1904')??'');
+ for(const r of source){
+  const row:string[]=[];let next=0;
+  for(const cell of els(r,'c')){
+   const idx=col(cell.getAttribute('r')??'');const j=idx<0?next:idx;next=j+1;if(j>=256)continue;
+   const typ=cell.getAttribute('t'),value=els(cell,'v')[0]?.textContent??'';
+   row[j]=typ==='s'?shared[Number(value)]??'':typ==='inlineStr'?texts(cell):typ==='e'?'':value;
+  }
+  const dense=Array.from({length:row.length},(_,i)=>row[i]??'');
+  if(dense.some(v=>v.trim()))rows.push(dense);
+ }
+ const header=rows[0]??[];for(const r of rows.slice(1))for(let i=0;i<header.length;i++)if(dateHeaders.has(normalize(header[i])))r[i]=excelDate(r[i]??'',year1904);
+ return {sheet:sheet.getAttribute('name')??'',rows};
+}
+export async function readXlsxAsCsv(buffer:ArrayBuffer,sheetName=''):Promise<{sheet:string;csv:string}>{
+ const {sheet,rows}=worksheetRows(await unzipXlsx(buffer),sheetName);
+ return {sheet,csv:rows.map(row=>row.map(v=>'"'+v.replaceAll('"','""')+'"').join(',')).join('\r\n')};
+}
