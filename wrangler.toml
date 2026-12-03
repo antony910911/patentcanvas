@@ -4,6 +4,10 @@ main = "worker/index.ts"
 compatibility_date = "2026-11-01"
 workers_dev = true
 
+# wrangler deploy 前先建置前端（Cloudflare 後台自動建置也會跑），確保 ./dist 存在
+[build]
+command = "npm run build"
+
 [assets]
 directory = "./dist"
 binding = "ASSETS"
@@ -13,8 +17,9 @@ run_worker_first = ["/api/*"]
 [[d1_databases]]
 binding = "DB"
 database_name = "patentcanvas"
-# 部署時由 scripts/cf-prepare.mjs 自動填入（找不到就建立），不需手動修改
-database_id = "00000000-0000-0000-0000-000000000000"
+# 已建立的 patentcanvas D1（ID 不是機密）。Cloudflare 後台的 Git 自動建置不會跑 cf-prepare，所以直接寫在這裡；
+# 手動部署流程仍會用 scripts/cf-prepare.mjs 確認／更新這個值
+database_id = "8c83d47d-424e-4de1-b1ac-1bc83f14777a"
 migrations_dir = "worker/migrations"
 
 [vars]
