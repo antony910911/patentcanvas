@@ -7,14 +7,14 @@ import { poolChunks } from '../db/repo';
 import type { Paper, Project } from '../domain/types';
 import { getActiveProvider } from '../ai/registry';
 import { espacenetUrl } from '../sources/epo';
-import { Dialog, useToast } from '../components/ui';
+import { useToast } from '../components/ui';
 import {
   defaultProfile, dimensionNames, dimensions, emptyWorkspace, laneOf, publicationKey, reviewFor,
   type Dimension, type Grade, type PatentReview, type PatentWorkspaceState, type Taxon,
 } from './model';
 import {
-  acceptSuggestions, addBranch, approveTaxonomy, classifyBatch, importPatentFile, importPatentText, moveTag,
-  proposeTaxonomy, screenBatch, searchEpo, setGrade, setNote, setProfile, setStar, suggestQuery, toggleTag,
+  acceptSuggestions, addBranch, approveTaxonomy, classifyBatch, importPatentText, moveTag,
+  proposeTaxonomy, screenBatch, setGrade, setNote, setProfile, setStar, toggleTag,
 } from './actions';
 import { SAMPLE_SOURCE, sampleCsv } from './sample';
 import './canvas.css';
@@ -71,6 +71,7 @@ function Card({ paper, review, tier, gradeColor, aiTag, tags, selected, onOpen, 
           </button>
         )}
         {aiTag && <span className="kb-pill dashed" title="AI 建議的分類，拖到分支或在右側確認後才算數">AI：{aiTag}</span>}
+        {paper.patent?.pdfUrl && <a className="kb-pdf" href={paper.patent.pdfUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} draggable={false} title="開啟 PDF 全文">📄</a>}
         <button className={'kb-star' + (review.starred ? ' on' : '')} onClick={(e) => { e.stopPropagation(); onStar(); }} title={review.starred ? '取消關鍵專利' : '標為關鍵專利'}>{review.starred ? '★' : '☆'}</button>
       </div>
       <div className="kb-title">{review.normalizedTitle || paper.title}</div>
@@ -114,7 +115,7 @@ function Column({ lane, count, children, folded, onDrop, footer }: {
   );
 }
 
-export default function PatentCanvas({ project, onTable, onSettings }: { project: Project; onTable: (tab?: string) => void; onSettings: () => void }) {
+export default function PatentCanvas({ project, onNavigate }: { project: Project; onNavigate: (tab: string) => void }) {
   const toast = useToast();
   const provider = getActiveProvider();
   const s: PatentWorkspaceState = useMemo(() => project.patentWorkspace ?? emptyWorkspace(), [project.patentWorkspace]);
@@ -124,7 +125,6 @@ export default function PatentCanvas({ project, onTable, onSettings }: { project
   const [dim, setDim] = useState<Dimension>('technology');
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState('');
-  const [adding, setAdding] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [lowerOpen, setLowerOpen] = useState(true);
   const [query, setQuery] = useState('');
@@ -192,18 +192,10 @@ export default function PatentCanvas({ project, onTable, onSettings }: { project
   const pendingSug = papers.filter((p) => { const r = reviewFor(s, p.id); const x = suggestionOf(r); return x && !x.accepted && laneOf(r) === 'pending'; });
   const counts = { total: papers.length, included: papers.filter((p) => reviewFor(s, p.id).relevance === 'included').length, key: papers.filter((p) => reviewFor(s, p.id).starred).length };
   const sel = papers.find((p) => p.id === selected) ?? null;
-  const addFooter = <button className="kb-add" onClick={() => setAdding(true)}>＋ 新增卡片</button>;
+  const addFooter = <button className="kb-add" onClick={() => onNavigate('import')}>＋ 匯入更多專利</button>;
 
   return (
     <div className="pc-canvas">
-      <div className="kb-head">
-        <h1>專利白板</h1>
-        <span className="kb-head-hint">上層依相關性篩選，下層依分類分支歸納；卡片可以左右、上下互相拖曳</span>
-        <span className="spacer" />
-        {busy && <span className="badge warn" role="status">{busy}…</span>}
-        <button className="btn" onClick={() => onTable()} title="表格、魚骨圖、矩陣、競爭者、地景、布局策略與報告">▦ 表格與分析</button>
-        <button className="btn" onClick={onSettings}>⚙️ AI／EPO</button>
-      </div>
       <div className="kb-tools">
         <label className="kb-search"><span aria-hidden="true">⌕</span><input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜尋專利、申請人…" /></label>
         <ProfileCard project={project} state={s} open={profileOpen} onToggle={() => setProfileOpen((v) => !v)} />
@@ -211,7 +203,8 @@ export default function PatentCanvas({ project, onTable, onSettings }: { project
         <span className="spacer" />
         <button className="btn" disabled={!!busy} onClick={() => void run('AI 初審', async () => { const n = await screenBatch(project, provider, papers, allChunks, setBusy); toast('已為 ' + n + ' 件專利建立初審建議；按卡片上的 ✓ 採用'); })}>🧭 AI 初審</button>
         <button className="btn" disabled={!!busy || !pendingSug.length} onClick={() => void run('採用 AI 建議', () => acceptSuggestions(project.id, pendingSug.map((p) => p.id)))}>✓ 全部採用（{pendingSug.length}）</button>
-        <button className="btn primary" onClick={() => setAdding(true)}>＋ 加入專利</button>
+        {busy && <span className="badge warn" role="status">{busy}…</span>}
+        <button className="btn primary" onClick={() => onNavigate('import')}>＋ 匯入專利</button>
       </div>
 
       {s.taxonomy.nodes.length > 0 && !s.taxonomy.approved && (
@@ -224,10 +217,11 @@ export default function PatentCanvas({ project, onTable, onSettings }: { project
       <div className="kb-scroll">
         {papers.length === 0 && data ? (
           <div className="kb-empty">
-            <h2>先把專利放上白板</h2>
-            <p className="muted">從 EPO 檢索，或匯入你手上的 Excel／CSV（DWPI 匯出檔也可以）。沒有資料也可以先用虛構的示範專利試試看怎麼拖。</p>
+            <h2>白板上還沒有專利</h2>
+            <p className="muted">先描述技術主題、讓 AI 萃取檢索式，到 Derwent Innovation 檢索後把 Excel 匯入，每件專利會變成一張便利貼。也可以先用虛構的示範專利試試看怎麼拖。</p>
             <div className="row">
-              <button className="btn primary" onClick={() => setAdding(true)}>加入專利</button>
+              <button className="btn primary" onClick={() => onNavigate('topic')}>① 從主題開始</button>
+              <button className="btn" onClick={() => onNavigate('import')}>② 已有 Excel，直接匯入</button>
               <button className="btn" onClick={() => void run('載入示範專利', async () => { const n = await importPatentText(project.id, sampleCsv(), SAMPLE_SOURCE); toast('已加入 ' + n + ' 件虛構示範專利'); })}>載入示範專利</button>
             </div>
           </div>
@@ -248,7 +242,7 @@ export default function PatentCanvas({ project, onTable, onSettings }: { project
                 );
               })}
               <Column lane={STAR_LANE} count={byTop.get('star')!.length} onDrop={dropTop('star')}
-                footer={<button className="kb-add" onClick={() => onTable('布局策略')}>📑 請求項比對與布局策略</button>}>
+                footer={<button className="kb-add" onClick={() => onNavigate('布局策略')}>📑 請求項比對與布局策略</button>}>
                 {byTop.get('star')!.map((p) => card(p, 'top'))}
               </Column>
             </div>
@@ -292,7 +286,6 @@ export default function PatentCanvas({ project, onTable, onSettings }: { project
       </div>
 
       {sel && <DetailPanel project={project} state={s} paper={sel} onClose={() => setSelected(null)} run={run} />}
-      {adding && <AddDialog project={project} onClose={() => setAdding(false)} />}
     </div>
   );
 }
@@ -336,6 +329,7 @@ function DetailPanel({ project, state, paper, onClose, run }: { project: Project
       <header>
         <span className="badge">{publicationKey(paper)}</span>
         <span className="spacer" />
+        {paper.patent?.pdfUrl && <a className="btn small" href={paper.patent.pdfUrl} target="_blank" rel="noreferrer">📄 PDF</a>}
         <a className="btn small ghost" href={espacenetUrl(paper.patent!)} target="_blank" rel="noreferrer">Espacenet ↗</a>
         <button className="btn small ghost" onClick={onClose} aria-label="關閉">✕</button>
       </header>
@@ -365,7 +359,7 @@ function DetailPanel({ project, state, paper, onClose, run }: { project: Project
       )}
 
       {paper.abstract && <section><h3>摘要</h3><p className="pc-abstract">{paper.abstract}</p></section>}
-      {!paper.abstract && <p className="small warn-text">只有標題，沒有摘要或內文。判斷前請到 Espacenet 看原文。</p>}
+      {!paper.abstract && <p className="small warn-text">只有標題，沒有摘要或內文。判斷前請開 PDF 或到 Espacenet 看原文。</p>}
 
       {state.taxonomy.nodes.length > 0 && (
         <section>
@@ -393,48 +387,3 @@ function DetailPanel({ project, state, paper, onClose, run }: { project: Project
   );
 }
 
-function AddDialog({ project, onClose }: { project: Project; onClose: () => void }) {
-  const toast = useToast();
-  const provider = getActiveProvider();
-  const [tab, setTab] = useState<'file' | 'epo'>('file');
-  const [source, setSource] = useState('');
-  const [topic, setTopic] = useState(project.topic || project.name);
-  const [query, setQuery] = useState('');
-  const [limit, setLimit] = useState(200);
-  const [busy, setBusy] = useState('');
-  const run = async (label: string, fn: () => Promise<void>) => {
-    setBusy(label);
-    try { await fn(); } catch (e) { toast((e as Error).message, true); } finally { setBusy(''); }
-  };
-  return (
-    <Dialog title="加入專利" onClose={onClose}>
-      <div className="row" style={{ marginBottom: 12 }}>
-        <button className={'chip' + (tab === 'file' ? ' on' : '')} onClick={() => setTab('file')}>匯入 Excel／CSV</button>
-        <button className={'chip' + (tab === 'epo' ? ' on' : '')} onClick={() => setTab('epo')}>EPO 檢索</button>
-      </div>
-      {tab === 'file' ? (
-        <div className="stack">
-          <p className="small muted">支援 XLSX、CSV、TSV（每次 5,000 筆內）。至少要有公開號與標題欄；有「DWPI Title」或「整理標題」欄會直接顯示在卡片上。依公開號自動去重。</p>
-          <label className="field"><span>資料來源（會記在每筆專利上）</span><input type="text" value={source} onChange={(e) => setSource(e.target.value)} placeholder="例如：2024-05 DWPI 匯出" /></label>
-          <label className="field"><span>檔案</span>
-            <input type="file" disabled={!source.trim() || !!busy} accept=".xlsx,.csv,.tsv,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void run('匯入中', async () => { const n = await importPatentFile(project.id, f, source); toast('已加入 ' + n + ' 件，放在「待審」欄'); onClose(); }); }} />
-          </label>
-        </div>
-      ) : (
-        <div className="stack">
-          <label className="field"><span>技術主題</span><input type="text" value={topic} onChange={(e) => setTopic(e.target.value)} /></label>
-          <label className="field"><span>英文布林檢索式（或 EPO CQL）</span><textarea rows={3} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={'("anaerobic digestion" OR biogas) AND ("activated carbon" OR biochar)'} /></label>
-          <div className="row">
-            <button className="btn" disabled={!!busy || !topic.trim()} onClick={() => void run('AI 產生檢索式', async () => setQuery(await suggestQuery(project, provider, topic)))}>🧭 AI 產生檢索式</button>
-            <label className="row small">最多<input type="number" min={1} max={2000} value={limit} onChange={(e) => setLimit(Number(e.target.value))} style={{ width: 90 }} />件</label>
-            <span className="spacer" style={{ flex: 1 }} />
-            <button className="btn primary" disabled={!!busy || !query.trim()} onClick={() => void run('EPO 檢索中', async () => { const r = await searchEpo(project, topic, query, limit); toast('加入 ' + r.added + ' 件（EPO 命中 ' + (r.total ?? '未知') + ' 件）'); onClose(); })}>搜尋並加入</button>
-          </div>
-          <p className="small muted">需要你自己的 EPO OPS 金鑰（設定 → 文獻資料庫）。AI 產生的檢索式請先看過再搜尋。</p>
-        </div>
-      )}
-      {busy && <p className="small" role="status">{busy}…</p>}
-    </Dialog>
-  );
-}
