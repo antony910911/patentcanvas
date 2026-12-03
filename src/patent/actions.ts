@@ -16,6 +16,7 @@ import {
 import { screenSources, validateScreen, type ScreenSuggestion } from './screen';
 import { parsePatentCsv } from './importCsv';
 import { readXlsxAsCsv } from './xlsxImport';
+import { validateQueryPlan, type QueryPlan } from './query';
 
 export async function saveWorkspace(projectId: string, fn: (v: PatentWorkspaceState) => PatentWorkspaceState) {
   await db.transaction('rw', db.projects, async () => {
@@ -180,6 +181,19 @@ export async function suggestQuery(project: Project, provider: AIProvider, topic
   const r = await runAI(provider, project.id, { task: 'patent_keywords', input: { topic }, validate: validateKeywords });
   return r.data.booleanQuery;
 }
+
+/** 自然語言主題 → AI 拆概念與同義詞（語法由程式組合，見 query.ts） */
+export async function extractQuery(project: Project, provider: AIProvider, topic: string) {
+  if (!topic.trim()) throw Error('請先用一兩句話描述技術主題');
+  await updateProject(project.id, { topic: topic.trim() });
+  const s = project.patentWorkspace ?? emptyWorkspace();
+  const r = await runAI(provider, project.id, { task: 'patent_query', input: { topic: topic.trim(), ownTechnology: profileText(s) }, validate: validateQueryPlan });
+  const plan: QueryPlan = { ...r.data, topic: topic.trim(), at: new Date().toISOString(), model: r.model };
+  await saveWorkspace(project.id, (v) => ({ ...v, queryPlan: plan }));
+  return plan;
+}
+
+export const saveQueryPlan = (projectId: string, plan: QueryPlan) => saveWorkspace(projectId, (v) => ({ ...v, queryPlan: plan }));
 
 export async function searchEpo(project: Project, topic: string, query: string, limit: number) {
   if (!query.trim()) throw Error('請輸入英文布林檢索式');

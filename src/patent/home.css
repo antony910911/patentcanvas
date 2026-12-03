@@ -1,0 +1,62 @@
+/* 專利首頁：上方分組分頁（準備／分類／分析／產出），下方是各步驟 */
+.app > .pc-home { grid-row: 3; }
+.pc-home { display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--bg); }
+.pc-home .spacer { flex: 1; }
+.ph-bar { display: flex; align-items: center; gap: 14px; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--surface); flex-wrap: wrap; }
+.ph-title { display: flex; flex-direction: column; min-width: 0; max-width: 220px; }
+.ph-title small { font-size: calc(10.5px * var(--fs)); letter-spacing: .12em; color: var(--accent); font-weight: 700; }
+.ph-title strong { font-size: calc(15px * var(--fs)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ph-tabs { display: flex; gap: 6px; flex: 1; overflow-x: auto; scrollbar-width: thin; min-width: 0; }
+.ph-group { display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); flex-shrink: 0; }
+.ph-group-name { font-size: calc(10.5px * var(--fs)); font-weight: 700; color: var(--text-3); padding: 0 6px 0 4px; letter-spacing: .06em; }
+.ph-tab { border: 0; background: none; color: var(--text-2); font-weight: 600; font-size: calc(13px * var(--fs)); padding: 6px 10px; border-radius: 7px; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.ph-tab:hover { color: var(--text); background: var(--surface); }
+.ph-tab.on { background: var(--accent); color: #fff; }
+.ph-badge { font-size: calc(10.5px * var(--fs)); font-variant-numeric: tabular-nums; padding: 1px 6px; border-radius: 999px; background: var(--bg); color: var(--text-2); }
+.ph-tab.on .ph-badge { background: rgba(255,255,255,.22); color: #fff; }
+.ph-actions { display: flex; gap: 6px; }
+.ph-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ph-body > .pc-canvas { flex: 1; }
+.ph-body > .pc-workspace { flex: 1; overflow: auto; padding: 16px clamp(12px, 3vw, 40px) 48px; }
+.ph-page { flex: 1; overflow: auto; padding: 24px clamp(12px, 3vw, 40px) 60px; }
+
+.ph-step { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+.ph-card { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 22px 24px; box-shadow: var(--shadow); }
+.ph-card h2 { margin: 0 0 6px; font-size: calc(19px * var(--fs)); }
+.ph-card > p.muted { margin: 0 0 14px; }
+.ph-step-no { position: absolute; top: 18px; right: 22px; font-size: calc(28px * var(--fs)); color: var(--accent); opacity: .6; font-weight: 700; }
+.ph-topic { width: 100%; font-size: calc(15px * var(--fs)); line-height: 1.6; padding: 12px 14px; border-radius: 10px; margin-bottom: 12px; }
+.ph-groups { display: flex; gap: 12px; flex-wrap: wrap; align-items: stretch; }
+.ph-group-card { position: relative; flex: 1 1 200px; max-width: 280px; display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
+.ph-group-card textarea { width: 100%; font-family: var(--font-mono, ui-monospace, monospace); font-size: calc(12.5px * var(--fs)); resize: vertical; }
+.ph-concept { flex: 1; font-weight: 700; }
+.ph-and { position: absolute; right: -12px; top: 50%; transform: translate(50%, -50%); z-index: 1; font-size: 10px; font-weight: 800; letter-spacing: .05em; padding: 2px 5px; border-radius: 5px; background: var(--accent); color: #fff; }
+.ph-add-group { flex: 0 0 90px; border: 1.5px dashed var(--border-strong); border-radius: 10px; background: none; color: var(--text-3); font-weight: 700; cursor: pointer; min-height: 120px; }
+.ph-add-group:hover { color: var(--text); border-color: var(--accent); }
+.ph-classes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+.ph-classes input { width: 100%; }
+.ph-notes { background: var(--accent-soft); border-radius: 9px; padding: 10px 12px; margin: 6px 0; font-size: calc(13px * var(--fs)); line-height: 1.6; }
+.ph-di-opts { gap: 14px; margin-bottom: 10px; align-items: end; }
+.ph-di-opts label.field { margin: 0; }
+.ph-copy { border: 1px solid var(--border-strong); border-radius: 10px; overflow: hidden; margin: 8px 0; }
+.ph-copy-head { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; background: var(--surface-2); font-weight: 700; font-size: calc(12.5px * var(--fs)); }
+.ph-copy-head small { color: var(--text-3); font-weight: 500; }
+.ph-copy pre { margin: 0; padding: 12px; white-space: pre-wrap; word-break: break-word; font-size: calc(13px * var(--fs)); line-height: 1.55; background: var(--sunken, var(--bg)); user-select: all; }
+.ph-howto { margin: 12px 0 8px; padding-left: 20px; line-height: 1.75; font-size: calc(13.5px * var(--fs)); }
+.ph-more { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 10px; }
+.ph-more summary { cursor: pointer; font-weight: 650; color: var(--text-2); }
+.ph-drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 140px; border: 2px dashed var(--border-strong); border-radius: 12px; cursor: pointer; text-align: center; padding: 16px; transition: border-color .15s, background .15s; }
+.ph-drop:hover, .ph-drop.over { border-color: var(--accent); background: var(--accent-soft); }
+.ph-drop.busy { opacity: .6; cursor: progress; }
+.ph-drop input { display: none; }
+.ph-drop strong { font-size: calc(15px * var(--fs)); }
+.ph-drop small { color: var(--text-3); }
+.ph-cols { width: 100%; border-collapse: collapse; font-size: calc(13px * var(--fs)); }
+.ph-cols th, .ph-cols td { text-align: left; vertical-align: top; padding: 7px 8px; border-bottom: 1px solid var(--border); }
+.ph-cols th { white-space: nowrap; color: var(--text-2); width: 90px; }
+.kb-pdf { text-decoration: none; font-size: 13px; line-height: 1; padding: 2px 3px; border-radius: 5px; margin-left: auto; }
+.kb-pdf:hover { background: var(--surface-2); }
+.kb-pdf + .kb-star { margin-left: 0; }
+@media (max-width: 700px) { .ph-classes { grid-template-columns: 1fr; } .ph-title { display: none; } .ph-card { padding: 16px; } .ph-and { display: none; } }
+.ph-group-card > .row { flex-wrap: nowrap; gap: 4px; }
+.ph-concept { min-width: 0; }

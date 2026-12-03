@@ -36,7 +36,10 @@ const els=(parent:Document|Element,name:string):Element[]=>Array.from(parent.get
 const texts=(e:Element)=>els(e,'t').map(x=>x.textContent??'').join('');
 const col=(ref:string)=>{const m=/^([A-Z]+)[0-9]+$/.exec(ref);if(!m)return -1;return [...m[1]].reduce((n,c)=>n*26+c.charCodeAt(0)-64,0)-1;};
 const normalize=(v:string)=>v.toLowerCase().replace(/[\s_\-／/()（）]+/g,'');
-const dateHeaders=new Set(['publicationdate','applicationdate','prioritydate','公開日','申請日','優先權日']);
+const dateHeaders=new Set(['publicationdate','applicationdate','prioritydate','prioritydateearliest','earliestprioritydate','公開日','申請日','優先權日','公告日']);
+// 這些欄位的儲存格若帶有超連結（例如 Derwent Innovation 的 PDF Copy 欄只顯示「PDF」），改用連結網址
+const linkHeader=(h:string)=>/pdf|link|url|連結/i.test(h);
+const httpUrl=(u:string|null|undefined)=>u&&/^https?:\/\/[^\s"]+$/i.test(u.trim())?u.trim():'';
 function excelDate(value:string,year1904:boolean){if(!/^\d+(?:\.\d+)?$/.test(value))return value;const n=Number(value);if(n<1||n>100000||(!year1904&&n===60))return value;const base=year1904?Date.UTC(1904,0,1):Date.UTC(1899,11,n<60?31:30);return new Date(base+Math.floor(n)*86400000).toISOString().slice(0,10);}
 export function worksheetRows(files:Map<string,string>,wantedSheet=''):{sheet:string;rows:string[][]}{
  const wb=doc(files.get('xl/workbook.xml')),rels=doc(files.get('xl/_rels/workbook.xml.rels'));const sheets=els(wb,'sheet');
@@ -46,7 +49,12 @@ export function worksheetRows(files:Map<string,string>,wantedSheet=''):{sheet:st
  if(!target||rel?.getAttribute('TargetMode')==='External')throw Error('不支援外部工作表');
  const path=target.startsWith('/')?target.slice(1):'xl/'+target;if(!safeName(path))throw Error('不支援工作表路徑');
  const ws=doc(files.get(path));const ss=files.get('xl/sharedStrings.xml');const shared=ss?els(doc(ss),'si').map(texts):[];
+ // 工作表超連結：<hyperlink ref="H2" r:id="rId3"/> → 工作表 rels 的外部網址；不讀取任何連結內容
+ const links=new Map<string,string>();
+ const relsPath=path.replace(/([^/]+)$/,'_rels/$1.rels');const wsRels=files.get(relsPath);
+ if(wsRels){const rd=doc(wsRels);for(const h of els(ws,'hyperlink')){const id=h.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id')??h.getAttribute('r:id');const t=els(rd,'Relationship').find(e=>e.getAttribute('Id')===id);const url=httpUrl(t?.getAttribute('Target'));const ref=h.getAttribute('ref')?.split(':')[0];if(url&&ref)links.set(ref,url);}}
  const rows:string[][]=[];const source=els(ws,'row');if(source.length>5001)throw Error('每次最多匯入 5000 筆，請分批');
+ const hl:string[][]=[];
  const year1904=['1','true'].includes(els(wb,'workbookPr')[0]?.getAttribute('date1904')??'');
  for(const r of source){
   const row:string[]=[];let next=0;
@@ -54,11 +62,14 @@ export function worksheetRows(files:Map<string,string>,wantedSheet=''):{sheet:st
    const idx=col(cell.getAttribute('r')??'');const j=idx<0?next:idx;next=j+1;if(j>=256)continue;
    const typ=cell.getAttribute('t'),value=els(cell,'v')[0]?.textContent??'';
    row[j]=typ==='s'?shared[Number(value)]??'':typ==='inlineStr'?texts(cell):typ==='e'?'':value;
+   const formula=els(cell,'f')[0]?.textContent??'';const fUrl=httpUrl(/^\s*HYPERLINK\(\s*"([^"]+)"/i.exec(formula)?.[1]);
+   const url=links.get(cell.getAttribute('r')??'')||fUrl;if(url)(hl[rows.length]??=[])[j]=url;
   }
   const dense=Array.from({length:row.length},(_,i)=>row[i]??'');
   if(dense.some(v=>v.trim()))rows.push(dense);
  }
- const header=rows[0]??[];for(const r of rows.slice(1))for(let i=0;i<header.length;i++)if(dateHeaders.has(normalize(header[i])))r[i]=excelDate(r[i]??'',year1904);
+ const header=rows[0]??[];
+ rows.forEach((r,ri)=>{if(!ri)return;for(let i=0;i<header.length;i++){if(dateHeaders.has(normalize(header[i])))r[i]=excelDate(r[i]??'',year1904);if(linkHeader(header[i]??'')&&hl[ri]?.[i]&&!httpUrl(r[i]))r[i]=hl[ri][i];}});
  return {sheet:sheet.getAttribute('name')??'',rows};
 }
 export async function readXlsxAsCsv(buffer:ArrayBuffer,sheetName=''):Promise<{sheet:string;csv:string}>{

@@ -99,6 +99,8 @@ export interface PatentInfo {
   applicationDate?: string | null;
   priorityDate?: string | null;
   importSource?: string;
+  /** 匯入檔提供的原文 PDF 連結（例如 Derwent Innovation 的 PDF Copy 欄） */
+  pdfUrl?: string;
 }
 
 export type Section =

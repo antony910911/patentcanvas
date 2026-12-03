@@ -22,7 +22,8 @@ export function buildPrompt(task: AITask, input: unknown): Prompt {
     case 'patent_taxonomy':
     case 'patent_screen':
     case 'patent_strategy':
-    case 'patent_classify': throw new Error('缺少專利提示詞');
+    case 'patent_classify':
+    case 'patent_query': throw new Error('缺少專利提示詞');
     case 'extract_keywords': {
       const { text } = input as ExtractKeywordsInput;
       return {
