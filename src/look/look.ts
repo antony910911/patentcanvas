@@ -32,16 +32,16 @@ export interface Swatch {
   color: string;
 }
 
-/** 白板背景（預設象牙白紙面；深色仍可選） */
+/** 白板背景（深色預設，淺色主題用象牙白） */
 export const BOARD_COLORS: Swatch[] = [
+  { id: 'ink', label: '深夜', color: '#16181c' },
+  { id: 'graphite', label: '石墨', color: '#24272d' },
+  { id: 'navy', label: '深藍', color: '#131c2e' },
+  { id: 'forest', label: '墨綠', color: '#132219' },
+  { id: 'plum', label: '深紫', color: '#1e1a2b' },
   { id: 'ivory', label: '象牙白', color: '#faf9f5' },
   { id: 'oat', label: '燕麥', color: '#f0eee6' },
-  { id: 'sand', label: '沙色', color: '#e8e2d4' },
-  { id: 'sage', label: '淺鼠尾草', color: '#e4e8df' },
   { id: 'mist', label: '淺灰', color: '#e9e9e6' },
-  { id: 'clay', label: '深陶土', color: '#2b2522' },
-  { id: 'ink', label: '暖墨', color: '#1f1e1d' },
-  { id: 'navy', label: '深藍', color: '#1c2430' },
 ];
 
 export const BOARD_PATTERNS = [
@@ -52,21 +52,29 @@ export const BOARD_PATTERNS = [
 ] as const;
 export type BoardPattern = (typeof BOARD_PATTERNS)[number]['id'];
 
-/** 便利貼顏色：大地色系，深色白字、淺色自動換深字 */
+/** 便利貼顏色：飽和色塊，白字（像 Mothership 的清單） */
 export const NOTE_COLORS: Swatch[] = [
-  { id: 'clay', label: '陶土', color: '#c96442' },
-  { id: 'slate', label: '石板藍', color: '#4f6d8f' },
-  { id: 'sage', label: '鼠尾草', color: '#5e8a5a' },
-  { id: 'ochre', label: '赭黃', color: '#c08a2e' },
-  { id: 'rose', label: '玫瑰', color: '#a8545f' },
-  { id: 'plum', label: '梅紫', color: '#7a5c86' },
-  { id: 'teal', label: '青瓷', color: '#3f7a7a' },
-  { id: 'olive', label: '橄欖', color: '#77753f' },
-  { id: 'stone', label: '石墨', color: '#5e5d59' },
-  { id: 'paper', label: '白', color: '#f0eee6' },
+  { id: 'blue', label: '藍', color: '#2b5fae' },
+  { id: 'green', label: '綠', color: '#1f7a3d' },
+  { id: 'mustard', label: '芥末', color: '#8f7d1c' },
+  { id: 'red', label: '紅', color: '#a3322a' },
+  { id: 'orange', label: '橘', color: '#b0541c' },
+  { id: 'purple', label: '紫', color: '#5b4f99' },
+  { id: 'teal', label: '藍綠', color: '#22667a' },
+  { id: 'berry', label: '莓', color: '#8e2f5c' },
+  { id: 'slate', label: '石板', color: '#3a3e47' },
+  { id: 'paper', label: '白', color: '#eef0f3' },
+];
+
+export type Theme = 'dark' | 'light';
+export const THEMES: { id: Theme; label: string; board: string }[] = [
+  { id: 'dark', label: '深色（Mothership）', board: '#16181c' },
+  { id: 'light', label: '淺色（Claude）', board: '#faf9f5' },
 ];
 
 export interface Look {
+  /** 介面主題 */
+  theme: Theme;
   font: string;
   /** 字級倍率 */
   scale: number;
@@ -81,15 +89,16 @@ export interface Look {
 }
 
 export const DEFAULT_LOOK: Look = {
+  theme: 'dark',
   font: 'system',
   scale: 1,
-  boardColor: '#faf9f5',
+  boardColor: '#16181c',
   boardPattern: 'dots',
   noteColor: 'rainbow',
   tilt: false,
 };
 
-// v3：改成 Claude 風格（象牙白白板、大地色便利貼），舊的白板與便利貼設定不沿用（字型、字級保留）
+// v4：預設改回深色 Mothership 風格，淺色 Claude 風格改成主題選項；舊的白板與便利貼設定不沿用（字型、字級保留）
 const KEY = 'rc.look';
 const OLD_KEYS = ['boardColor', 'noteColor', 'tilt'];
 let current: Look = load();
@@ -98,8 +107,8 @@ const listeners = new Set<() => void>();
 function load(): Look {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    if (saved.v !== 3) for (const k of OLD_KEYS) delete saved[k];
-    return { ...DEFAULT_LOOK, ...saved, v: 3 };
+    if (saved.v !== 4) for (const k of OLD_KEYS) delete saved[k];
+    return { ...DEFAULT_LOOK, ...saved, v: 4 };
   } catch {
     return DEFAULT_LOOK;
   }
@@ -108,6 +117,10 @@ function load(): Look {
 export const getLook = () => current;
 
 export function setLook(patch: Partial<Look>) {
+  // 換主題時，白板顏色若還是預設值就跟著換
+  if (patch.theme && patch.theme !== current.theme && !patch.boardColor && THEMES.some((t) => t.board === current.boardColor)) {
+    patch = { ...patch, boardColor: THEMES.find((t) => t.id === patch.theme)!.board };
+  }
   current = { ...current, ...patch };
   try {
     localStorage.setItem(KEY, JSON.stringify(current));
@@ -168,4 +181,7 @@ export function applyLook() {
   root.setProperty('--board-ink', dark ? 'rgba(255,255,255,.14)' : 'rgba(31,30,29,.14)');
   root.setProperty('--board-hint', dark ? 'rgba(255,255,255,.72)' : '#5e5d59');
   document.documentElement.dataset.board = dark ? 'dark' : 'light';
+  document.documentElement.dataset.theme = current.theme;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', current.theme === 'light' ? '#f5f4ee' : '#0e0f12');
 }

@@ -66,7 +66,7 @@ type TNode = Node<TData, 'topic'>;
 type INode = Node<IData, 'insight'>;
 type AnyNode = QNode | TNode | INode;
 
-const KIND_COLOR = { knowledge: '#5e8a5a', conflict: '#b5524b', hypothesis: '#7a5c86', gap: '#4f6d8f' } as const;
+const KIND_COLOR = { knowledge: '#1f7a3d', conflict: '#b3362c', hypothesis: '#6a5bb5', gap: '#2b5fae' } as const;
 
 /** 白板上的修改都經過這裡，才能復原／重做 */
 const edit = (q: Question, label: string, patch: Partial<Question>, key?: string) =>
@@ -670,7 +670,7 @@ export default function Canvas({ project, selected, onSelect, onOpenTopic }: {
         <button className="btn icon" onClick={doRedo} disabled={!hist.canRedo} title={hist.redoLabel ? `重做：${hist.redoLabel}（⌘⇧Z／Ctrl+Y）` : '重做（⌘⇧Z／Ctrl+Y）'} aria-label="重做">↷</button>
         <span className="sep" />
         <button className="btn primary" onClick={addCenter} title="新增便利貼（也可以雙擊白板空白處）">
-          <span className="dot" style={{ background: nextColor ?? 'conic-gradient(#c96442, #c08a2e, #5e8a5a, #4f6d8f, #7a5c86, #c96442)' }} />
+          <span className="dot" style={{ background: nextColor ?? 'conic-gradient(#2b5fae, #1f7a3d, #8f7d1c, #a3322a, #5b4f99, #2b5fae)' }} />
           新增便利貼
         </button>
         <button className={'btn' + (batch ? ' on' : '')} onClick={answerAll}
