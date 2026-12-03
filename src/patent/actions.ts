@@ -197,6 +197,7 @@ export const saveQueryPlan = (projectId: string, plan: QueryPlan) => saveWorkspa
 
 export async function searchEpo(project: Project, topic: string, query: string, limit: number) {
   if (!query.trim()) throw Error('請輸入英文布林檢索式');
+  if (/\b(ADJ\d*|NEAR\d*|SAME)\b|\b(CTB|TAB|ALLD|ALL)\s*=/.test(query)) throw Error('這是 Derwent Innovation 的語法，EPO 看不懂。請改用「① 主題與檢索式」裡的「用 EPO 檢索」，或貼通用布林式。');
   await updateProject(project.id, { topic });
   const filters: SearchFilters = { yearFrom: null, yearTo: null, studyTypes: [], include: '', exclude: '' };
   const result = await runSearch(patentSource, project.id, topic, { booleanQuery: query, concepts: [], synonyms: [], mesh: [] }, filters, Math.max(1, Math.min(2000, Math.floor(limit) || 100)));
