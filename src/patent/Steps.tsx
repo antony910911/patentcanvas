@@ -2,6 +2,7 @@
 // ① 主題與檢索式：用自然語言描述技術主題 → AI 拆成「概念 × 同義詞」＋分類號 → 程式組出 Derwent Innovation 檢索式，複製到 DI 檢索
 // ② 匯入 Excel：把 DI 匯出的 Excel（含 PDF Copy 連結）匯入，每一件專利變成白板上的一張便利貼
 import { useEffect, useState } from 'react';
+import { updateProject } from '../db/repo';
 import type { Project } from '../domain/types';
 import { getActiveProvider } from '../ai/registry';
 import { useToast } from '../components/ui';
@@ -59,7 +60,7 @@ export function TopicStep({ project, onNext }: { project: Project; onNext: () =>
         <div className="ph-step-no">①</div>
         <h2>你要分析什麼技術？</h2>
         <p className="muted">用一兩句話描述就好，像跟同事說明一樣：技術是什麼、用在哪裡、你在意的重點。AI 會拆成幾個必須同時出現的概念，各自列出英文同義詞。</p>
-        <textarea className="ph-topic" rows={3} value={topic} onChange={(e) => setTopic(e.target.value)}
+        <textarea className="ph-topic" rows={3} value={topic} onChange={(e) => setTopic(e.target.value)} onBlur={() => topic.trim() !== (project.topic || '') && void updateProject(project.id, { topic: topic.trim() })}
           placeholder="例如：在厭氧消化槽裡添加導電碳材料（活性碳、生物炭）促進直接種間電子傳遞，提高沼氣產量" />
         <div className="row">
           <button className="btn primary" disabled={!!busy || !topic.trim()} onClick={() => void run('AI 萃取檢索式', async () => { const p = await extractQuery(project, provider, topic); setPlan(p); toast('已拆成 ' + p.groups.length + ' 個概念，請檢查同義詞'); })}>🧭 AI 萃取檢索式</button>
@@ -107,7 +108,7 @@ export function TopicStep({ project, onNext }: { project: Project; onNext: () =>
           <ol className="ph-howto">
             <li>到 Derwent Innovation → Search → <b>Expert Search</b>，貼上檢索式。命中太多就改用 TAB 欄位或加上分類號，太少就改 ALLD 或補同義詞。</li>
             <li>在結果清單選取要分析的專利 → <b>Export</b> → 格式選 <b>Excel（.xlsx）</b>。</li>
-            <li>欄位至少勾：公開號、Title、DWPI Title、Abstract、Assignee、日期、IPC／CPC，以及 <b>PDF Copy</b>（每件專利的 PDF 連結）。</li>
+            <li>欄位至少勾：公開號、Title、DWPI Title、Abstract、DWPI Abstract（或 Novelty／Use／Advantage）、Assignee、日期、IPC／CPC，以及 <b>PDF Copy</b>（每件專利的 PDF 連結）。想讓 AI 讀請求項就再勾 Claims 或 First Claim。</li>
             <li>下載後回到「② 匯入 Excel」。</li>
           </ol>
           <p className="small muted">欄位代碼與 ADJ／OR／AND 語法是依 DI 的說明組合的；如果 DI 回報語法錯誤，以 DI 內建的欄位清單為準微調，或用下面的通用格式。</p>
@@ -169,7 +170,8 @@ export function ImportStep({ project, count, onDone, onBack }: { project: Projec
           <tbody>
             <tr><th>公開號</th><td>Publication Number、Publication Number - Original、公開號、公告號</td></tr>
             <tr><th>標題</th><td>Title、Title - Original；<b>DWPI Title</b> 會當作便利貼上的整理標題</td></tr>
-            <tr><th>摘要</th><td>Abstract、Abstract - DWPI（AI 初審與分類會讀）</td></tr>
+            <tr><th>摘要</th><td>Abstract；<b>DWPI 摘要</b>（Abstract - DWPI，或 Novelty／Use／Advantage 各欄）會另外保存，AI 判讀時可以單獨選</td></tr>
+            <tr><th>請求項</th><td>Claims、First Claim、Independent Claims、請求項（選填，AI 判讀可以只讀請求項）</td></tr>
             <tr><th>PDF 連結</th><td><b>PDF Copy</b>、PDF、PDF Link、原文連結。儲存格是超連結也讀得到，卡片和詳細面板會出現 📄 PDF</td></tr>
             <tr><th>申請人</th><td>Assignee - Standardized、Assignee - Original、Optimized Assignee、專利權人</td></tr>
             <tr><th>日期</th><td>Publication Date、Application Date、Priority Date - Earliest</td></tr>

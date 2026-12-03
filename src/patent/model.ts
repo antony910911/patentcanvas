@@ -21,7 +21,8 @@ export interface PatentReview {
   stage:'title'|'abstract'|'claims';
   starred:boolean; note:string; normalizedTitle?:string;
   classificationVersion?:number; tags:PatentTag[];
-  screening?:Partial<Record<PatentReview['stage'],ScreenSuggestion>>;
+  /** 每輪 AI 判讀一筆，鍵是欄位組合（舊資料為 title／abstract／claims） */
+  screening?:Record<string,ScreenSuggestion&{key?:string;fields?:string[]}>;
   priorClassifications?:{version:number;tags:PatentTag[]}[];
   familySnapshot?:FamilySnapshot;
   legalEvents?:{checkedAt:string;source:string;events:LegalEvent[]};
@@ -31,7 +32,8 @@ export interface PatentReview {
 export interface PatentBoardState {positions:Record<string,{x:number;y:number}>;edges:{id:string;source:string;target:string}[];groups:Record<string,string>}
 /** 自身技術輪廓（PDF 第八節）：逐項描述自己的研發方向，供篩選、分類與比對時參考 */
 export interface ProfileItem { label:string; value:string }
-export interface PatentWorkspaceState { queryPlan?:import('./query').QueryPlan; profile?:ProfileItem[]; landscape?:LandscapeSnapshot; board?:PatentBoardState; strategy?:StrategySnapshot; taxonomy:Taxonomy; history:Taxonomy[]; reviews:Record<string,PatentReview> }
+export interface ScreenPass { key:string; fields:string[]; at:string; model:string; count:number; scope:'pending'|'recheck' }
+export interface PatentWorkspaceState { screenPasses?:ScreenPass[]; queryPlan?:import('./query').QueryPlan; profile?:ProfileItem[]; landscape?:LandscapeSnapshot; board?:PatentBoardState; strategy?:StrategySnapshot; taxonomy:Taxonomy; history:Taxonomy[]; reviews:Record<string,PatentReview> }
 export const emptyTaxonomy = ():Taxonomy => ({version:1,approved:false,nodes:[],at:Date.now()});
 export const emptyWorkspace = ():PatentWorkspaceState => ({taxonomy:emptyTaxonomy(),history:[],reviews:{}});
 export const emptyReview = ():PatentReview => ({relevance:'pending',stage:'title',starred:false,note:'',tags:[]});
