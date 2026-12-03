@@ -1,4 +1,4 @@
-import PatentWorkspace from './patent/Workspace';
+import PatentHome from './patent/PatentHome';
 import { ReactFlowProvider } from '@xyflow/react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -238,7 +238,7 @@ function Workspace() {
         {!patentView&&<button className="btn ghost" onClick={() => setRightOpen((v) => !v)} aria-label="切換證據面板">證據 ☰</button>}
       </div>
 
-      {project && patentView ? <PatentWorkspace key={project.id} project={project} onSettings={()=>setSettingsOpen(true)} onResearch={()=>setPatentView(false)} /> : <div className={mainCls} style={{ ...(leftW ? { '--left-w': `${leftW}px` } : {}), ...(rightW ? { '--right-w': `${rightW}px` } : {}) } as React.CSSProperties}>
+      {project && patentView ? <PatentHome key={project.id} project={project} onSettings={()=>setSettingsOpen(true)} onResearch={()=>setPatentView(false)} /> : <div className={mainCls} style={{ ...(leftW ? { '--left-w': `${leftW}px` } : {}), ...(rightW ? { '--right-w': `${rightW}px` } : {}) } as React.CSSProperties}>
         <PanelResizer side="left" onChange={setLeftW} />
         <PanelResizer side="right" onChange={setRightW} />
         {leftOpen && isNarrow() && <div className="drawer-backdrop" onClick={() => setLeftOpen(false)} />}

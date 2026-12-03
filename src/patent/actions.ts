@@ -1,0 +1,210 @@
+// 專利白板的資料操作：拖曳、AI 初審、分類字典與批次分類。全部寫回同一份 patentWorkspace，
+// 所以表格、魚骨圖、矩陣與報告會同步更新（PDF 第七節：同一份資料、五種檢視）。
+import { db } from '../db/db';
+import { addToPool, upsertSourceResults, updateProject } from '../db/repo';
+import type { AIProvider } from '../ai/types';
+import type { Chunk, Paper, Project, SearchFilters } from '../domain/types';
+import { uid } from '../domain/types';
+import { runAI } from '../services/ai';
+import { runSearch } from '../services/searchService';
+import { validateKeywords } from '../ai/validate';
+import { epoSource } from '../sources/epo';
+import {
+  emptyWorkspace, gradeRelevance, publicationKey, reviewFor, reviseTaxonomy, validateTags, validateTaxonomy,
+  type Dimension, type Grade, type PatentReview, type PatentWorkspaceState, type ProfileItem, type Taxon,
+} from './model';
+import { screenSources, validateScreen, type ScreenSuggestion } from './screen';
+import { parsePatentCsv } from './importCsv';
+import { readXlsxAsCsv } from './xlsxImport';
+
+export async function saveWorkspace(projectId: string, fn: (v: PatentWorkspaceState) => PatentWorkspaceState) {
+  await db.transaction('rw', db.projects, async () => {
+    const latest = await db.projects.get(projectId);
+    if (!latest) throw Error('專案不存在');
+    await db.projects.update(projectId, { patentWorkspace: fn(latest.patentWorkspace ?? emptyWorkspace()), updatedAt: Date.now() });
+  });
+}
+
+const patch = (v: PatentWorkspaceState, id: string, p: Partial<PatentReview>): PatentWorkspaceState =>
+  ({ ...v, reviews: { ...v.reviews, [id]: { ...reviewFor(v, id), ...p } } });
+
+/** 拖到 A/B/C/D 欄：同時更新等級與相關性；拖回「待審」清除等級 */
+export const setGrade = (projectId: string, ids: string[], grade: Grade | 'pending') =>
+  saveWorkspace(projectId, (v) => ids.reduce((acc, id) => patch(acc, id, grade === 'pending'
+    ? { grade: undefined, relevance: 'pending' }
+    : { grade, relevance: gradeRelevance[grade] }), v));
+
+export const setStar = (projectId: string, id: string, starred: boolean) => saveWorkspace(projectId, (v) => patch(v, id, { starred }));
+export const setNote = (projectId: string, id: string, note: string) => saveWorkspace(projectId, (v) => patch(v, id, { note }));
+export const setProfile = (projectId: string, profile: ProfileItem[]) => saveWorkspace(projectId, (v) => ({ ...v, profile }));
+
+/** AI 建議 → 白板等級：建議納入先放 B（由人決定是否升為 A），建議排除放 D，不確定放 C */
+export const suggestionGrade = (x: ScreenSuggestion): Grade => (x.decision === 'included' ? 'B' : x.decision === 'excluded' ? 'D' : 'C');
+
+/** 採用 AI 初審建議（可多筆）；同時採用整理標題（若原本沒有） */
+export const acceptSuggestions = (projectId: string, ids: string[]) => saveWorkspace(projectId, (v) => {
+  let out = v;
+  for (const id of ids) {
+    const r = reviewFor(out, id);
+    const x = r.screening?.title ?? r.screening?.abstract ?? r.screening?.claims;
+    if (!x || x.accepted) continue;
+    const grade = suggestionGrade(x);
+    out = patch(out, id, {
+      grade, relevance: gradeRelevance[grade], stage: x.stage,
+      normalizedTitle: r.normalizedTitle || x.suggestedTitle || undefined,
+      screening: { ...r.screening, [x.stage]: { ...x, accepted: true } },
+    });
+  }
+  return out;
+});
+
+/** 新增分類分支：只增加節點，不讓既有標籤失效（不升版本）；由使用者親手建立，所以視為已核准 */
+export function addBranch(projectId: string, dimension: Dimension, name: string, parentId: string | null) {
+  return saveWorkspace(projectId, (v) => {
+    const n = name.trim();
+    if (!n) return v;
+    if (v.taxonomy.nodes.some((x) => x.dimension === dimension && x.name === n)) throw Error('這個分支已經存在');
+    const nodes = validateTaxonomy({ nodes: [...v.taxonomy.nodes, { id: uid(), dimension, name: n, parentId }] });
+    return { ...v, taxonomy: { ...v.taxonomy, nodes, approved: true, at: Date.now() } };
+  });
+}
+
+export const approveTaxonomy = (projectId: string) => saveWorkspace(projectId, (v) => ({ ...v, taxonomy: { ...v.taxonomy, approved: true } }));
+
+/** 拖到某個分類分支：移除同維度原本那一格的標籤，加上人工確認的新標籤；拖到「未分類」則清掉該維度 */
+export function moveTag(projectId: string, id: string, dimension: Dimension, from: string | null, to: string | null) {
+  return saveWorkspace(projectId, (v) => {
+    const r = reviewFor(v, id);
+    const dimIds = new Set(v.taxonomy.nodes.filter((n) => n.dimension === dimension).map((n) => n.id));
+    let tags = r.classificationVersion === v.taxonomy.version ? r.tags : [];
+    tags = to === null ? tags.filter((t) => !dimIds.has(t.taxonId)) : tags.filter((t) => t.taxonId !== from && t.taxonId !== to);
+    if (to) {
+      const old = r.tags.find((t) => t.taxonId === to);
+      tags = [...tags, old ? { ...old, confirmed: true } : { taxonId: to, chunkId: null, quote: '', confirmed: true, source: 'manual' as const }];
+    }
+    return { ...v, taxonomy: { ...v.taxonomy, approved: true }, reviews: { ...v.reviews, [id]: { ...r, classificationVersion: v.taxonomy.version, tags } } };
+  });
+}
+
+/** 切換單一標籤：未有→人工確認；AI 建議→確認；已確認→移除 */
+export function toggleTag(projectId: string, id: string, taxonId: string) {
+  return saveWorkspace(projectId, (v) => {
+    const r = reviewFor(v, id);
+    const tags = r.classificationVersion === v.taxonomy.version ? r.tags : [];
+    const old = tags.find((t) => t.taxonId === taxonId);
+    const next = old
+      ? (old.confirmed ? tags.filter((t) => t.taxonId !== taxonId) : tags.map((t) => (t.taxonId === taxonId ? { ...t, confirmed: true } : t)))
+      : [...tags, { taxonId, chunkId: null, quote: '', confirmed: true, source: 'manual' as const }];
+    return { ...v, taxonomy: { ...v.taxonomy, approved: true }, reviews: { ...v.reviews, [id]: { ...r, classificationVersion: v.taxonomy.version, tags: next } } };
+  });
+}
+
+const needRealAI = (provider: AIProvider) => {
+  if (provider.isMock) throw Error('MOCK 模式不產生專利分析。請到「設定」選擇 Gemini、Ollama 或轉交 ChatGPT／Claude。');
+};
+
+const profileText = (s: PatentWorkspaceState) => (s.profile ?? []).filter((x) => x.value.trim()).map((x) => x.label + '：' + x.value.trim()).join('；');
+
+/** AI 初審（標題＋摘要）：每次最多 30 件，五件一批；只建立建議，不自動移動卡片 */
+export async function screenBatch(project: Project, provider: AIProvider, papers: Paper[], chunks: Chunk[], onProgress: (t: string) => void) {
+  needRealAI(provider);
+  const s = project.patentWorkspace ?? emptyWorkspace();
+  const targets = papers.filter((p) => { const r = reviewFor(s, p.id); return r.relevance === 'pending' && !r.grade && !r.screening?.title && !r.screening?.abstract; }).slice(0, 30);
+  if (!targets.length) throw Error('「待審」欄裡沒有尚未初審的專利');
+  const stage = 'abstract' as const;
+  for (let i = 0; i < targets.length; i += 5) {
+    const inputs = targets.slice(i, i + 5).map((p) => screenSources(p, chunks, stage));
+    onProgress('AI 初審 ' + (i + 1) + '–' + Math.min(i + 5, targets.length) + ' / ' + targets.length);
+    const scope = [project.aim ?? '', profileText(s) && '自身技術輪廓：' + profileText(s)].filter(Boolean).join('\n');
+    const result = await runAI(provider, project.id, { task: 'patent_screen', input: { topic: project.topic || project.name, scope, documents: inputs }, validate: (v) => validateScreen(v, inputs) });
+    await saveWorkspace(project.id, (v) => {
+      let out = v;
+      for (const item of result.data) {
+        const old = reviewFor(out, item.paperId);
+        out = patch(out, item.paperId, { screening: { ...old.screening, [stage]: { ...item.suggestion, at: new Date().toISOString(), model: result.model } } });
+      }
+      return out;
+    });
+  }
+  return targets.length;
+}
+
+/** AI 建議分類字典：從已納入（或全部）專利抽 30 件，產生新版本草案，需人工核准 */
+export async function proposeTaxonomy(project: Project, provider: AIProvider, papers: Paper[], chunks: Chunk[]) {
+  needRealAI(provider);
+  const s = project.patentWorkspace ?? emptyWorkspace();
+  const included = papers.filter((p) => reviewFor(s, p.id).relevance === 'included');
+  const sample = (included.length ? included : papers).slice(0, 30);
+  if (!sample.length) throw Error('請先加入專利');
+  const result = await runAI(provider, project.id, {
+    task: 'patent_taxonomy',
+    input: { topic: project.topic || project.name, profile: profileText(s), patents: sample.map((p) => ({ publication: publicationKey(p), title: reviewFor(s, p.id).normalizedTitle || p.title, abstract: p.abstract.slice(0, 1500), ipc: p.patent?.ipc ?? [], claims: chunks.filter((c) => c.paperId === p.id && c.section === 'claims').slice(0, 2).map((c) => c.text.slice(0, 1200)) })) },
+    validate: validateTaxonomy,
+  });
+  await saveWorkspace(project.id, (v) => reviseTaxonomy(v, result.data));
+}
+
+/** AI 批次分類：只處理已納入、尚未分類的專利；標籤需原文引用，仍待人工確認 */
+export async function classifyBatch(project: Project, provider: AIProvider, papers: Paper[], onProgress: (t: string) => void) {
+  needRealAI(provider);
+  const s = project.patentWorkspace ?? emptyWorkspace();
+  if (!s.taxonomy.nodes.length) throw Error('先建立分類分支，或請 AI 建議分類字典');
+  const taxonomy = { ...s.taxonomy, approved: true };
+  const targets = papers.filter((p) => { const r = reviewFor(s, p.id); return r.relevance === 'included' && r.classificationVersion !== taxonomy.version; }).slice(0, 20);
+  if (!targets.length) throw Error('已納入的專利都分類過了');
+  let done = 0;
+  for (const p of targets) {
+    onProgress('AI 分類 ' + (done + 1) + ' / ' + targets.length);
+    const cs = await db.chunks.where('paperId').equals(p.id).toArray();
+    const chosen = cs.filter((c) => c.section === 'claims' || c.section === 'abstract' || c.section === 'other').slice(0, 35).map((c) => ({ ...c, text: c.text.slice(0, 4000) }));
+    if (!chosen.length) { done++; continue; }
+    const result = await runAI(provider, project.id, {
+      task: 'patent_classify',
+      input: { topic: project.topic || project.name, publication: publicationKey(p), title: p.title, taxonomy: taxonomy.nodes, passages: chosen.map((c) => ({ chunkId: c.id, section: c.section, text: c.text })) },
+      validate: (v) => validateTags(v, taxonomy, chosen),
+    });
+    await saveWorkspace(project.id, (v) => {
+      if (v.taxonomy.version !== taxonomy.version) throw Error('分類字典已變更，停止批次分類');
+      const old = reviewFor(v, p.id);
+      const keep = old.classificationVersion === taxonomy.version ? old.tags.filter((t) => t.source === 'manual' || t.confirmed) : [];
+      return { ...v, taxonomy: { ...v.taxonomy, approved: true }, reviews: { ...v.reviews, [p.id]: { ...old, classificationVersion: taxonomy.version, tags: [...keep, ...result.data.filter((t) => !keep.some((k) => k.taxonId === t.taxonId))] } } };
+    });
+    done++;
+  }
+  return done;
+}
+
+const patentSource = { ...epoSource, search: (q: Parameters<typeof epoSource.search>[0]) => epoSource.search({ ...q, preserveDocuments: true }) };
+
+export async function suggestQuery(project: Project, provider: AIProvider, topic: string) {
+  const r = await runAI(provider, project.id, { task: 'patent_keywords', input: { topic }, validate: validateKeywords });
+  return r.data.booleanQuery;
+}
+
+export async function searchEpo(project: Project, topic: string, query: string, limit: number) {
+  if (!query.trim()) throw Error('請輸入英文布林檢索式');
+  await updateProject(project.id, { topic });
+  const filters: SearchFilters = { yearFrom: null, yearTo: null, studyTypes: [], include: '', exclude: '' };
+  const result = await runSearch(patentSource, project.id, topic, { booleanQuery: query, concepts: [], synonyms: [], mesh: [] }, filters, Math.max(1, Math.min(2000, Math.floor(limit) || 100)));
+  await addToPool(project.id, result.paperIds);
+  return { added: result.paperIds.length, total: result.totals.epo };
+}
+
+export async function importPatentText(projectId: string, text: string, source: string) {
+  const records = parsePatentCsv(text, source);
+  const ids = await upsertSourceResults(records.map((x) => x.result));
+  await addToPool(projectId, ids);
+  await saveWorkspace(projectId, (v) => {
+    const reviews = { ...v.reviews };
+    records.forEach((r, i) => { if (r.reviewedTitle) { const old = reviewFor(v, ids[i]); if (!old.normalizedTitle) reviews[ids[i]] = { ...old, normalizedTitle: r.reviewedTitle }; } });
+    return { ...v, reviews };
+  });
+  return records.length;
+}
+
+export async function importPatentFile(projectId: string, file: File, source: string) {
+  const workbook = file.name.toLowerCase().endsWith('.xlsx') ? await readXlsxAsCsv(await file.arrayBuffer(), '') : null;
+  return importPatentText(projectId, workbook?.csv ?? await file.text(), source);
+}
+
+export type { Taxon };
