@@ -8,8 +8,8 @@ import { locateQuote } from '../evidence/normalize';
 export const dimensions = ['technology','application','effect','problem','feature'] as const;
 export type Dimension = typeof dimensions[number];
 export const dimensionNames: Record<Dimension,string> = {technology:'技術', application:'應用', effect:'功效', problem:'技術問題', feature:'技術特徵'};
-export type Axis = Dimension | 'applicant' | 'country' | 'year' | 'applicationYear' | 'priorityYear' | 'legal' | 'ipc' | 'cpc';
-export const axisNames: Record<Axis,string> = {...dimensionNames, applicant:'申請人',country:'公開國別／專利局',year:'公開年',applicationYear:'申請年',priorityYear:'最早優先權年（文件資料）',legal:'法律狀態（人工查核）',ipc:'IPC',cpc:'CPC'};
+export type Axis = Dimension | 'applicant' | 'owner' | 'country' | 'year' | 'applicationYear' | 'priorityYear' | 'legal' | 'ipc' | 'cpc';
+export const axisNames: Record<Axis,string> = {...dimensionNames, applicant:'申請人',owner:'來源標示權利人（未查證）',country:'公開國別／專利局',year:'公開年',applicationYear:'申請年',priorityYear:'最早優先權年（文件資料）',legal:'法律狀態（人工查核）',ipc:'IPC',cpc:'CPC'};
 export interface Taxon { id:string; dimension:Dimension; name:string; parentId:string|null }
 export interface Taxonomy { version:number; approved:boolean; nodes:Taxon[]; at:number }
 export interface PatentTag { taxonId:string; chunkId:string|null; quote:string; confirmed:boolean; source:'ai'|'manual' }
@@ -33,7 +33,7 @@ export interface PatentBoardState {positions:Record<string,{x:number;y:number}>;
 /** 自身技術輪廓（PDF 第八節）：逐項描述自己的研發方向，供篩選、分類與比對時參考 */
 export interface ProfileItem { label:string; value:string }
 export interface ScreenPass { key:string; fields:string[]; at:string; model:string; count:number; scope:'pending'|'recheck' }
-export interface PatentWorkspaceState { screenPasses?:ScreenPass[]; queryPlan?:import('./query').QueryPlan; profile?:ProfileItem[]; landscape?:LandscapeSnapshot; board?:PatentBoardState; strategy?:StrategySnapshot; taxonomy:Taxonomy; history:Taxonomy[]; reviews:Record<string,PatentReview> }
+export interface PatentWorkspaceState { insights?:Record<string,import('./decisionInsight').InsightSnapshot>; screenPasses?:ScreenPass[]; queryPlan?:import('./query').QueryPlan; profile?:ProfileItem[]; landscape?:LandscapeSnapshot; board?:PatentBoardState; strategy?:StrategySnapshot; taxonomy:Taxonomy; history:Taxonomy[]; reviews:Record<string,PatentReview> }
 export const emptyTaxonomy = ():Taxonomy => ({version:1,approved:false,nodes:[],at:Date.now()});
 export const emptyWorkspace = ():PatentWorkspaceState => ({taxonomy:emptyTaxonomy(),history:[],reviews:{}});
 export const emptyReview = ():PatentReview => ({relevance:'pending',stage:'title',starred:false,note:'',tags:[]});
@@ -47,6 +47,7 @@ export function reviseTaxonomy(s:PatentWorkspaceState,nodes:Taxon[]):PatentWorks
 export function labels(p:Paper,s:PatentWorkspaceState,axis:Axis,confirmedOnly=true):string[] {
   const r=reviewFor(s,p.id);
   if(axis==='applicant') return p.patent?.applicants.length ? p.patent.applicants : ['未知'];
+  if(axis==='owner') return p.patent?.reportedOwners?.length?p.patent.reportedOwners:['未知'];
   if(axis==='country') return [p.patent?.country||'未知'];
   if(axis==='year') return [p.patent?.pubDate?.slice(0,4)||'未知'];
   if(axis==='applicationYear') return [p.patent?.applicationDate?.slice(0,4)||'未知'];

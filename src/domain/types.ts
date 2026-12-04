@@ -91,6 +91,8 @@ export interface PatentInfo {
   /** 專利家族 id：同一發明在不同國家的申請共用 */
   familyId: string | null;
   applicants: string[];
+  /** 匯入來源明確標示的現權利人；未經官方登記簿確認 */
+  reportedOwners?: string[];
   inventors: string[];
   /** 公開日 YYYY-MM-DD */
   pubDate: string | null;

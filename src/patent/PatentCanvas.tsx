@@ -16,12 +16,14 @@ import {
 } from './model';
 import {
   acceptSuggestions, addBranch, approveTaxonomy, classifyBatch, importPatentText, moveTag,
-  proposeTaxonomy, removePapers, screenBatch, setGrade, setNote, setProfile, setStar, toggleTag,
+  proposeTaxonomy, removePapers, saveWorkspace, screenBatch, setGrade, setNote, setProfile, setStar, toggleTag,
 } from './actions';
 import { SAMPLE_SOURCE, sampleCsv } from './sample';
 import { combinedSuggestion, fieldCoverage, passKey, passLabel, SCREEN_FIELDS, type ScreenField } from './screen';
 import { Dialog } from '../components/ui';
 import './canvas.css';
+import './decision.css';
+import {InsightPanel} from './DecisionPanels';
 
 interface Lane { id: string; title: string; hint: string; color: string }
 
@@ -133,6 +135,7 @@ export default function PatentCanvas({ project, onNavigate }: { project: Project
   const [screening, setScreening] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
   const [lowerOpen, setLowerOpen] = useState(true);
+  const [diagnose,setDiagnose]=useState(false);
   const [query, setQuery] = useState('');
   const [newBranch, setNewBranch] = useState<string | null>(null);
 
@@ -270,6 +273,8 @@ export default function PatentCanvas({ project, onNavigate }: { project: Project
                 <button className="btn small" disabled={!!busy} onClick={() => void run('AI 建議分類字典', async () => { await proposeTaxonomy(project, provider, papers, allChunks); toast('分類字典草案已建立，請檢查後核准'); })}>🧭 AI 建議分類字典</button>
                 <button className="btn small" disabled={!!busy || !s.taxonomy.nodes.length} onClick={() => void run('AI 批次分類', async () => { const n = await classifyBatch(project, provider, papers, setBusy); toast('已分類 ' + n + ' 件；虛線標籤是 AI 建議，拖動或確認後才算數'); })}>🏷 AI 批次分類</button>
               </header>
+              {lowerOpen && <div className="pd-unclassified"><b>未分類不等於排除 · {byBottom.get('__none')?.length??0} 件</b><span>先看證據：有既有分支就重判或拖入；相關但字典缺項就新增；原文不足先補資料；確認無關才移至 D。</span><button className="btn small" disabled={!!busy||!s.taxonomy.nodes.some(n=>n.dimension===dim)||!byBottom.get('__none')?.length} onClick={()=>void run('補分類',async()=>{const n=await classifyBatch(project,provider,papers,setBusy,dim);toast('已重新處理 '+n+' 件，請確認 AI 建議');})}>AI 補判目前維度</button><button className="btn small" onClick={()=>setNewBranch('')}>新增分支</button><button className="btn small" onClick={()=>onNavigate('分類字典')}>管理字典</button><button className="btn small" disabled={!byBottom.get('__none')?.length} onClick={()=>setDiagnose(v=>!v)}>AI 未分類診斷</button></div>}
+              {lowerOpen&&diagnose&&<div style={{padding:'0 12px'}}><InsightPanel project={project} state={s} papers={byBottom.get('__none')??[]} chunks={allChunks.filter(c=>byBottom.get('__none')?.some(p=>p.id===c.paperId))} unit="document" confirmed={false} provider={provider} focus={'未分類診斷：'+dimensionNames[dim]} onOpen={setSelected} onSave={snapshot=>saveWorkspace(project.id,v=>({...v,insights:{...v.insights,['未分類診斷：'+dimensionNames[dim]]:snapshot}}))}/></div>}
               {lowerOpen && (
                 <div className="kb-row">
                   {[UNSORTED, ...branches.map((b, i) => ({ id: b.node.id, title: b.label, hint: dimensionNames[dim] + '分支', color: BRANCH_COLORS[i % BRANCH_COLORS.length] }))].map((lane) => (
