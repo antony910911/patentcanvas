@@ -401,7 +401,7 @@ function DetailPanel({ project, state, paper, chunks, onClose, run }: { project:
               </div>
             </div>
           ))}
-          <p className="small muted">實心＝已確認；虛線「?」＝AI 建議，點一下確認，再點一下移除。</p>
+          <p className="small muted">實心＝已確認；綠色虛線「?」＝AI 建議，點一下確認，再點一下移除。</p>
         </section>
       )}
 
