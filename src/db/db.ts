@@ -105,7 +105,8 @@ export class ResearchDB extends Dexie {
         kv: 'k',
       })
       .upgrade(async (tx) => {
-        for (const t of SYNC_TABLES) await tx.table(t).toCollection().modify((r: { _mt?: number }) => { r._mt = r._mt ?? nextMt(); });
+        // v3 的資料表範圍固定；cards 是 v5 才新增的表。
+        for (const t of SYNC_TABLES.filter(t => t !== 'cards')) await tx.table(t).toCollection().modify((r: { _mt?: number }) => { r._mt = r._mt ?? nextMt(); });
       });
     // v4：語意向量快取
     this.version(4).stores({ embeddings: 'key' });

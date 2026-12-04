@@ -1,5 +1,7 @@
 name: Deploy to Cloudflare
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,6 +30,12 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: Install browser test tools
+        run: |
+          npm install --no-save --package-lock=false playwright@1
+          npx playwright install --with-deps chromium
+      - name: Smoke-test production build
+        run: node scripts/browser-smoke.mjs
       - name: Prepare dedicated Patent Canvas D1 database
         run: node scripts/cf-prepare.mjs
       - name: Apply D1 migrations
@@ -44,3 +52,7 @@ jobs:
             echo ""
             echo "D1: patentcanvas"
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify deployed site in Chromium
+        env:
+          SMOKE_URL: https://patentcanvas.antony910912.workers.dev/
+        run: node scripts/browser-smoke.mjs

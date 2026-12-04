@@ -9,8 +9,29 @@
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <title>Patent Canvas</title>
   </head>
-  <body>
-    <div id="root"></div>
+  <body style="background-color:var(--bg,#0e0f12)">
+    <div id="root">
+      <section role="status" style="max-width:600px;margin:12vh auto;padding:24px;color:#e8e8e8;background:#20232b;border:1px solid #454852;border-radius:12px;font:16px system-ui,sans-serif">
+        <h1>Patent Canvas</h1>
+        <p id="boot-status">正在載入工作台…</p>
+        <button type="button" id="boot-reload">重新載入</button>
+        <p style="font-size:13px">若持續無法開啟，請用無痕視窗確認，勿清除 IndexedDB 或網站資料。</p>
+      </section>
+    </div>
+    <script>
+      var bootStatus = document.getElementById('boot-status');
+      document.getElementById('boot-reload').addEventListener('click', function () { location.reload(); });
+      window.addEventListener('error', function (event) {
+        if (bootStatus.isConnected && (event.target instanceof HTMLScriptElement || event.error)) {
+          bootStatus.textContent = '程式載入失敗：' + (event.message || '無法下載 JavaScript，請檢查網路或版本快取。');
+        }
+      }, true);
+      setTimeout(function () {
+        if (bootStatus.isConnected && bootStatus.textContent === '正在載入工作台…') {
+          bootStatus.textContent = '載入時間較長；請重新載入或用無痕視窗確認。';
+        }
+      }, 15000);
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
