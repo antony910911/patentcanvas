@@ -17,6 +17,9 @@ export function reportData(project:Project,s:PatentWorkspaceState,papers:Paper[]
  const landscape=s.landscape;if(landscape){sections.push({title:'專利地景',lines:[landscape.model+'｜'+landscape.points.length+'/'+landscape.scope+' 代表家族｜'+landscape.at,'UMAP 鄰居 '+landscape.neighbors+'；HDBSCAN minClusterSize '+landscape.minClusterSize+'；專利池 v'+landscape.poolVersion]});sheets.push({name:'地景點位',rows:[['公開號','家族','標題','X','Y','群組'],...landscape.points.map(p=>[p.publication,p.family,p.title,p.x,p.y,p.cluster])]});}
  sheets.push({name:'AI 審閱',rows:[['公開號','階段','建議','理由','AI 整理標題','引文','已確認','模型'],...papers.flatMap(p=>Object.values(reviewFor(s,p.id).screening??{}).map(x=>[publicationKey(p),passLabel(x.key??x.stage),x.decision,x.reason,x.suggestedTitle,x.evidence.map(e=>e.quote).join('; '),x.accepted?'是':'否',x.model]))]});
  const strategy=s.strategy;sections.push({title:'布局策略（待驗證假說）',lines:strategy?[strategy.at+'｜'+strategy.model+'｜分類 v'+strategy.taxonomyVersion+'｜專利池 v'+strategy.poolVersion,...strategy.opportunities.flatMap(o=>[o.title,'觀察：'+o.observation,'假說：'+o.proposal,...o.checks.map(x=>'待查核：'+x),...o.evidence.map(e=>e.publication+'｜'+e.quote)])]:['尚未執行 AI 布局策略分析。']});
+ for(const [focus,snap] of Object.entries(s.insights??{})){
+  sections.push({title:'AI 解讀：'+focus,lines:[snap.at+'｜'+snap.model+'｜快照 '+snap.signature+'（匯出前確認是否仍適用）',...snap.items.flatMap(i=>[i.title,'觀察：'+i.observation,'意義：'+i.meaning,'下一步：'+i.action,'限制：'+i.limits,'指標：'+i.metricIds.join(', '),...i.evidence.map(e=>e.publication+'｜'+e.quote)])]});
+ }
  const limits=['專利池僅代表已取得的公開文件；未知家族按文件暫計，INPADOC 擴展家族不得等同 DOCDB 簡單家族。','多標籤可跨格，不可加總為唯一家族數。近年申請可能尚未公開。','法律事件不代表目前有效權利；須回官方登記簿。低密度不代表可專利性、自由實施或不侵權。','AI 引文通過字面比對不等於語意支持或實驗證明；人工確認仍必要。'];
  sections.push({title:'限制與待驗證事項',lines:limits});sheets.push({name:'限制',rows:[['注意事項'],...limits.map(x=>[x])]});
  return {sections,sheets};

@@ -165,12 +165,12 @@ export async function proposeTaxonomy(project: Project, provider: AIProvider, pa
 }
 
 /** AI 批次分類：只處理已納入、尚未分類的專利；標籤需原文引用，仍待人工確認 */
-export async function classifyBatch(project: Project, provider: AIProvider, papers: Paper[], onProgress: (t: string) => void) {
+export async function classifyBatch(project: Project, provider: AIProvider, papers: Paper[], onProgress: (t: string) => void, retryDimension?: Dimension) {
   needRealAI(provider);
   const s = project.patentWorkspace ?? emptyWorkspace();
   if (!s.taxonomy.nodes.length) throw Error('先建立分類分支，或請 AI 建議分類字典');
-  const taxonomy = { ...s.taxonomy, approved: true };
-  const targets = papers.filter((p) => { const r = reviewFor(s, p.id); return r.relevance === 'included' && r.classificationVersion !== taxonomy.version; }).slice(0, 20);
+  const taxonomy = { ...s.taxonomy, approved: true, nodes:retryDimension? s.taxonomy.nodes.filter(n=>n.dimension===retryDimension):s.taxonomy.nodes };
+  const targets = papers.filter((p) => { const r = reviewFor(s, p.id); return r.relevance === 'included' && (r.classificationVersion !== taxonomy.version || (retryDimension!==undefined && !r.tags.some(t=>taxonomy.nodes.some(n=>n.id===t.taxonId&&n.dimension===retryDimension)))); }).slice(0, 20);
   if (!targets.length) throw Error('已納入的專利都分類過了');
   let done = 0;
   for (const p of targets) {
@@ -186,7 +186,7 @@ export async function classifyBatch(project: Project, provider: AIProvider, pape
     await saveWorkspace(project.id, (v) => {
       if (v.taxonomy.version !== taxonomy.version) throw Error('分類字典已變更，停止批次分類');
       const old = reviewFor(v, p.id);
-      const keep = old.classificationVersion === taxonomy.version ? old.tags.filter((t) => t.source === 'manual' || t.confirmed) : [];
+      const keep = old.classificationVersion === taxonomy.version ? old.tags.filter((t) => t.source === 'manual' || t.confirmed || (retryDimension!==undefined&&!taxonomy.nodes.some(n=>n.id===t.taxonId))) : [];
       return { ...v, taxonomy: { ...v.taxonomy, approved: true }, reviews: { ...v.reviews, [p.id]: { ...old, classificationVersion: taxonomy.version, tags: [...keep, ...result.data.filter((t) => !keep.some((k) => k.taxonId === t.taxonId))] } } };
     });
     done++;
