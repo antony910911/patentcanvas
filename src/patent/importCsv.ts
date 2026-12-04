@@ -29,7 +29,11 @@ export function parsePatentCsv(raw:string,sourceName:string):ImportedPatent[]{
   if(raw.length>10_000_000)throw Error('檔案太大，請分批匯入（每次最多 10 MB）');
   const head=raw.slice(0,5000);
   const delimiter=(head.match(/\t/g)?.length??0)>(head.match(/,/g)?.length??0)?'\t':',';
-  const all=readRows(raw,delimiter);
+  return parsePatentRows(readRows(raw,delimiter),sourceName);
+}
+/** XLSX 已解析為列/欄，不經 CSV 重組或分隔符猜測。 */
+export function parsePatentRows(all:string[][],sourceName:string):ImportedPatent[]{
+  if(!sourceName.trim())throw Error('請填資料來源名稱');
   // 有些匯出檔（例如 Derwent Innovation）第一列是「Patent Export, 日期」說明，真正的欄名在後面幾列
   const start=Math.max(0,all.slice(0,10).findIndex(r=>r.some(c=>PUB_HEADERS.has(normalize(c)))));
   const [headers,...rows]=all.slice(start);
