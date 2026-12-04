@@ -53,3 +53,31 @@ describe('依欄位多輪 AI 判讀', () => {
     expect((await load(p.id)).patentWorkspace?.reviews[papers[0].id]).toBeUndefined();
   });
 });
+
+it('重匯 DI Excel 時補齊原始摘要、DWPI 摘要與完整 Claims，保留專利 ID 及人工審閱', async () => {
+  const p = await createProject('DI reimport');
+  await importPatentText(p.id,'Publication Number,Title,Title - DWPI\nEP1234567A1,Original,Reviewed','DI');
+  const first=await poolChunks(p.id,1);
+  const id=first.papers[0].id;
+  const ws=(await load(p.id)).patentWorkspace!;
+  await db.projects.update(p.id,{patentWorkspace:{...ws,reviews:{...ws.reviews,[id]:{...reviewFor(ws,id),note:'人工保留'}}}});
+  const longClaims='1. A device. '+ 'technical detail '.repeat(1460)+'LAST CLAIM END';
+  const full='Publication Number,Title,Title - DWPI,Abstract,Abstract - DWPI,Claims\nEP1234567A1,Original,Reviewed,Original abstract,DWPI abstract,"'+longClaims+'"';
+  await importPatentText(p.id,full,'DI');
+  await importPatentText(p.id,full,'DI');
+  const after=await poolChunks(p.id,1);
+  expect(after.papers).toHaveLength(1);
+  expect(after.papers[0].id).toBe(id);
+  expect(after.papers[0].abstract).toBe('Original abstract');
+  expect(after.chunks).toHaveLength(3);
+  expect(fieldSources(after.papers[0],after.chunks,['abstract','dwpiAbstract','claims']).sources.map(c=>c.text)).toEqual(['Original abstract','DWPI abstract',longClaims]);
+  expect(reviewFor((await load(p.id)).patentWorkspace!,id).note).toBe('人工保留');
+});
+
+it('DWPI Title 不能當 DWPI Abstract；僅匯入摘要與 Claims 時正確顯示缺欄', async () => {
+  const p=await createProject('actual header shape');
+  await importPatentText(p.id,'Publication Number,Title,Title - DWPI,Abstract,Claims\nTWM566943U,Original,Reviewed,Original abstract,"1. Claim\n2. Claim"','DI');
+  const {papers,chunks}=await poolChunks(p.id,1);
+  expect(fieldSources(papers[0],chunks,['dwpiAbstract']).sources).toEqual([]);
+  expect(fieldSources(papers[0],chunks,['abstract','claims']).sources.map(c=>c.text)).toEqual(['Original abstract','1. Claim\n2. Claim']);
+});

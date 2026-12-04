@@ -1,10 +1,11 @@
+import { fieldSources } from './screen';
 // 專利白板（雙層看板，Mothership 風格）：上層依相關性篩選（待審／A／B／C／D／★ 關鍵），
 // 下層依分類分支歸納（魚骨邊審邊長）。卡片可以在欄與欄、上層與下層之間拖曳。
 // 所有動作寫回同一份資料，表格、魚骨圖、矩陣與報告同步更新。
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useMemo, useState, useEffect } from 'react';
 import { poolChunks } from '../db/repo';
-import type { Paper, Project } from '../domain/types';
+import type { Chunk, Paper, Project } from '../domain/types';
 import { getActiveProvider } from '../ai/registry';
 import { espacenetUrl } from '../sources/epo';
 import { useToast } from '../components/ui';
@@ -292,7 +293,7 @@ export default function PatentCanvas({ project, onNavigate }: { project: Project
         )}
       </div>
 
-      {sel && <DetailPanel project={project} state={s} paper={sel} onClose={() => setSelected(null)} run={run} />}
+      {sel && <DetailPanel project={project} state={s} paper={sel} chunks={allChunks.filter(c=>c.paperId===sel.id)} onClose={() => setSelected(null)} run={run} />}
       {screening && <ScreenDialog project={project} state={s} papers={papers} chunks={allChunks} busy={busy} onClose={() => setScreening(false)}
         onRun={(fields, scope) => void run('AI 判讀', async () => { const n = await screenBatch(project, provider, papers, allChunks, setBusy, fields, scope); setScreening(false); toast('已判讀 ' + n + ' 件；卡片上的「AI 建議」按一下就採用，或按「全部採用」'); })} />}
     </div>
@@ -326,7 +327,7 @@ function ProfileCard({ project, state, open, onToggle }: { project: Project; sta
   );
 }
 
-function DetailPanel({ project, state, paper, onClose, run }: { project: Project; state: PatentWorkspaceState; paper: Paper; onClose: () => void; run: (l: string, fn: () => Promise<unknown>) => Promise<void> }) {
+function DetailPanel({ project, state, paper, chunks, onClose, run }: { project: Project; state: PatentWorkspaceState; paper: Paper; chunks: Chunk[]; onClose: () => void; run: (l: string, fn: () => Promise<unknown>) => Promise<void> }) {
   const r = reviewFor(state, paper.id);
   const sug = suggestionOf(r);
   const lane = laneOf(r);
@@ -375,8 +376,13 @@ function DetailPanel({ project, state, paper, onClose, run }: { project: Project
         </section>
       )}
 
-      {paper.abstract && <section><h3>摘要</h3><p className="pc-abstract">{paper.abstract}</p></section>}
-      {!paper.abstract && <p className="small warn-text">只有標題，沒有摘要或內文。判斷前請開 PDF、DI 或 Espacenet 看原文；下次從 DI 匯出時勾選 Abstract 或 DWPI Abstract，AI 判讀會準很多。</p>}
+      {(['abstract','dwpiAbstract','claims'] as const).map(field=>{
+        const sources=fieldSources(paper,chunks,[field]).sources;
+        const label=field==='abstract'?'原始摘要':field==='dwpiAbstract'?'DWPI 摘要':'請求項 Claims';
+        return <section key={field}><h3>{label} <small className="muted">{sources.length?sources.reduce((n,c)=>n+c.text.length,0).toLocaleString()+' 字元':'未取得'}</small></h3>
+          {sources.length ? sources.map(c=><details key={c.sourceId} open={field!=='claims'}><summary>檢視原文</summary><p className="pc-abstract" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{c.text}</p></details>) : <p className="small muted">{field==='dwpiAbstract'?'需另外匯出 DWPI Abstract／Novelty／Use／Advantage；DWPI Title 不等於摘要。':'尚無此欄資料，可重新匯入包含此欄的 Excel。'}</p>}
+        </section>;
+      })}
 
       {state.taxonomy.nodes.length > 0 && (
         <section>
@@ -432,7 +438,7 @@ function ScreenDialog({ project, state, papers, chunks, busy, onClose, onRun }: 
         {SCREEN_FIELDS.map((f) => (
           <label key={f.id} className={'pc-field' + (fields.includes(f.id) ? ' on' : '') + (cov[f.id] ? '' : ' off')}>
             <input type="checkbox" checked={fields.includes(f.id)} disabled={!cov[f.id]} onChange={() => toggle(f.id)} />
-            <span><b>{f.label}</b><small>{cov[f.id] ? cov[f.id] + '/' + papers.length + ' 件有' : '匯入檔沒有這欄'} · {f.hint}</small></span>
+            <span><b>{f.label}</b><small>{cov[f.id] ? cov[f.id] + '/' + papers.length + ' 件有' : '目前專利尚無此欄'} · {f.hint}</small></span>
           </label>
         ))}
       </div>
