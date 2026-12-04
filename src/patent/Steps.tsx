@@ -8,7 +8,7 @@ import { getActiveProvider } from '../ai/registry';
 import { useToast } from '../components/ui';
 import { emptyWorkspace } from './model';
 import { DI_FIELDS, derwentQuery, epoCql, genericQuery, parseTerms, type DiField, type QueryPlan } from './query';
-import { extractQuery, importPatentFile, importPatentText, saveQueryPlan, searchEpo } from './actions';
+import { extractQuery, importPatentFile, importPatentText, saveQueryPlan, searchEpo, type ImportReport } from './actions';
 import { SAMPLE_SOURCE, sampleCsv } from './sample';
 
 function useRun() {
@@ -137,10 +137,11 @@ export function ImportStep({ project, count, onDone, onBack }: { project: Projec
   const { busy, run, toast } = useRun();
   const [source, setSource] = useState('Derwent Innovation 匯出 ' + today());
   const [drag, setDrag] = useState(false);
+  const [report,setReport]=useState<ImportReport|null>(null);
   const importFile = (f: File) => run('匯入中', async () => {
-    const n = await importPatentFile(project.id, f, source.trim() || f.name);
-    toast('已處理 ' + n + ' 件專利；新專利加入待審，既有專利補充欄位並保留審閱。');
-    onDone();
+    setReport(null);
+    const n = await importPatentFile(project.id, f, source.trim() || f.name,setReport);
+    toast('已處理 ' + n + ' 件專利；請核對下方實際寫入資料庫的欄位數量。');
   });
   return (
     <div className="ph-step">
@@ -157,6 +158,10 @@ export function ImportStep({ project, count, onDone, onBack }: { project: Projec
           <strong>{busy ? busy + '…' : '把 .xlsx 拖到這裡，或按一下選檔'}</strong>
           <small>也接受 CSV、TSV；每次 5,000 筆內</small>
         </label>
+        {report&&<section className="stack" role="status"><h3>匯入後資料庫檢查（{report.total} 件）</h3>
+          <p>原始摘要 {report.abstract}/{report.total} · DWPI 摘要 {report.dwpiAbstract}/{report.total} · Claims {report.claims}/{report.total} · PDF 連結 {report.pdf}/{report.total}</p>
+          {(!report.abstract||!report.claims)&&<p className="warn-text">摘要或請求項尚未寫入；請確認匯出檔案欄位。</p>}
+        </section>}
         <div className="row" style={{ marginTop: 12 }}>
           <button className="btn ghost" onClick={onBack}>← 回到檢索式</button>
           <span className="spacer" />
@@ -172,7 +177,7 @@ export function ImportStep({ project, count, onDone, onBack }: { project: Projec
             <tr><th>標題</th><td>Title、Title - Original；<b>DWPI Title</b> 會當作便利貼上的整理標題</td></tr>
             <tr><th>摘要</th><td>Abstract；<b>DWPI 摘要</b>（Abstract - DWPI，或 Novelty／Use／Advantage 各欄）會另外保存，AI 判讀時可以單獨選</td></tr>
             <tr><th>請求項</th><td>Claims、First Claim、Independent Claims、請求項（選填，AI 判讀可以只讀請求項）</td></tr>
-            <tr><th>PDF 連結</th><td><b>PDF Copy</b>、PDF、PDF Link、原文連結。儲存格是超連結也讀得到，卡片和詳細面板會出現 📄 PDF</td></tr>
+            <tr><th>PDF 連結</th><td><b>PDF Copy</b>、PDF、PDF Link、原文連結。儲存格超連結及 DI 的可點擊圖片也可讀取，卡片和詳細面板會出現 📄 PDF</td></tr>
             <tr><th>申請人</th><td>Assignee - Standardized、Assignee - Original、Optimized Assignee、專利權人</td></tr>
             <tr><th>日期</th><td>Publication Date、Application Date、Priority Date - Earliest</td></tr>
             <tr><th>分類與家族</th><td>IPC - Current、CPC - Current、DWPI Family ID、INPADOC Family ID</td></tr>

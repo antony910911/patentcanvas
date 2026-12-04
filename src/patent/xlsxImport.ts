@@ -35,6 +35,36 @@ function doc(text:string|undefined){if(!text)throw Error('XLSX 缺少必要 XML'
 const els=(parent:Document|Element,name:string):Element[]=>Array.from(parent.getElementsByTagName('*')).filter(e=>(e.localName||e.tagName.split(':').pop()||'').toLowerCase()===name.toLowerCase()||e.tagName.split(':').pop()?.toLowerCase()===name.toLowerCase());
 const texts=(e:Element)=>els(e,'t').map(x=>x.textContent??'').join('');
 const col=(ref:string)=>{const m=/^([A-Z]+)[0-9]+$/.exec(ref);if(!m)return -1;return [...m[1]].reduce((n,c)=>n*26+c.charCodeAt(0)-64,0)-1;};
+const relationshipId=(e:Element)=>e.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id')??e.getAttribute('r:id');
+const relPath=(path:string)=>path.replace(/([^/]+)$/,'_rels/$1.rels');
+function internalTarget(path:string,target:string):string {
+ try {
+  if(!target||/^[a-z][a-z0-9+.-]*:|^\/\/|\\/i.test(target))return '';
+  const u=new URL(target,'https://xlsx.invalid/'+path);
+  if(u.origin!=='https://xlsx.invalid'||u.search||u.hash)return '';
+  const p=u.pathname.slice(1);return safeName(p)?p:'';
+ }catch{return '';}
+}
+// DI PDF Copy 是帶 hlinkClick 的 DrawingML 圖片，而不是儲存格 hyperlink。
+// 依 anchor 的零起始列/欄對應原始儲存格；只讀關聯網址，不下載圖片或外部內容。
+function drawingLinks(files:Map<string,string>,ws:Document,path:string,rd:Document):Map<string,string>{
+ const out=new Map<string,string>();
+ for(const drawing of els(ws,'drawing')){
+  const rel=els(rd,'Relationship').find(e=>e.getAttribute('Id')===relationshipId(drawing)&&e.getAttribute('TargetMode')!=='External');
+  const dp=internalTarget(path,rel?.getAttribute('Target')??'');
+  if(!dp||!files.has(dp)||!files.has(relPath(dp)))continue;
+  const dr=doc(files.get(relPath(dp))),drawingDoc=doc(files.get(dp));
+  for(const anchor of [...els(drawingDoc,'twoCellAnchor'),...els(drawingDoc,'oneCellAnchor')]){
+   const from=els(anchor,'from')[0],click=els(anchor,'hlinkClick')[0];if(!from||!click)continue;
+   const row=Number(els(from,'row')[0]?.textContent??NaN),col=Number(els(from,'col')[0]?.textContent??NaN);
+   if(!Number.isInteger(row)||row<0||!Number.isInteger(col)||col<0||col>=256)continue;
+   const hr=els(dr,'Relationship').find(e=>e.getAttribute('Id')===relationshipId(click)&&e.getAttribute('TargetMode')==='External'&&e.getAttribute('Type')?.endsWith('/hyperlink'));
+   const url=httpUrl(hr?.getAttribute('Target'));
+   if(url)out.set(row+':'+col,url);
+  }
+ }
+ return out;
+}
 const normalize=(v:string)=>v.toLowerCase().replace(/[\s_\-／/()（）]+/g,'');
 const dateHeaders=new Set(['publicationdate','applicationdate','prioritydate','prioritydateearliest','earliestprioritydate','公開日','申請日','優先權日','公告日']);
 // 這些欄位的儲存格若帶有超連結（例如 Derwent Innovation 的 PDF Copy 欄只顯示「PDF」），改用連結網址
@@ -53,11 +83,15 @@ export function worksheetRows(files:Map<string,string>,wantedSheet=''):{sheet:st
  const links=new Map<string,string>();
  const relsPath=path.replace(/([^/]+)$/,'_rels/$1.rels');const wsRels=files.get(relsPath);
  if(wsRels){const rd=doc(wsRels);for(const h of els(ws,'hyperlink')){const id=h.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id')??h.getAttribute('r:id');const t=els(rd,'Relationship').find(e=>e.getAttribute('Id')===id);const url=httpUrl(t?.getAttribute('Target'));const ref=h.getAttribute('ref')?.split(':')[0];if(url&&ref)links.set(ref,url);}}
+ const imageLinks=wsRels?drawingLinks(files,ws,path,doc(wsRels)):new Map<string,string>();
  const rows:string[][]=[];const source=els(ws,'row');if(source.length>5001)throw Error('每次最多匯入 5000 筆，請分批');
  const hl:string[][]=[];
  const year1904=['1','true'].includes(els(wb,'workbookPr')[0]?.getAttribute('date1904')??'');
- for(const r of source){
+ for(const [ri,r] of source.entries()){
   const row:string[]=[];let next=0;
+  const rowNumber=Number(r.getAttribute('r')??ri+1)-1;
+  // 圖片可以覆蓋空白儲存格，先把超連結位置記下來。
+  for(const [key,url] of imageLinks){const [y,x]=key.split(':').map(Number);if(y===rowNumber){row[x]='';(hl[rows.length]??=[])[x]=url;}}
   for(const cell of els(r,'c')){
    const idx=col(cell.getAttribute('r')??'');const j=idx<0?next:idx;next=j+1;if(j>=256)continue;
    const typ=cell.getAttribute('t'),value=els(cell,'v')[0]?.textContent??'';
@@ -78,7 +112,10 @@ export function worksheetRows(files:Map<string,string>,wantedSheet=''):{sheet:st
  rows.forEach((r,ri)=>{if(!ri)return;for(let i=0;i<header.length;i++){if(dateHeaders.has(normalize(header[i])))r[i]=excelDate(r[i]??'',year1904);if(linkHeader(header[i]??'')&&hl[ri]?.[i]&&!httpUrl(r[i]))r[i]=hl[ri][i];}});
  return {sheet:sheet.getAttribute('name')??'',rows};
 }
+export async function readXlsxRows(buffer:ArrayBuffer,sheetName=''):Promise<{sheet:string;rows:string[][]}>{
+ return worksheetRows(await unzipXlsx(buffer),sheetName);
+}
 export async function readXlsxAsCsv(buffer:ArrayBuffer,sheetName=''):Promise<{sheet:string;csv:string}>{
- const {sheet,rows}=worksheetRows(await unzipXlsx(buffer),sheetName);
+ const {sheet,rows}=await readXlsxRows(buffer,sheetName);
  return {sheet,csv:rows.map(row=>row.map(v=>'"'+v.replaceAll('"','""')+'"').join(',')).join('\r\n')};
 }

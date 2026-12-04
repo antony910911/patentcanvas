@@ -1,4 +1,5 @@
 import { fieldSources } from './screen';
+import { attachPatentPdf,fetchPatentPdf } from './pdfText';
 // 專利白板（雙層看板，Mothership 風格）：上層依相關性篩選（待審／A／B／C／D／★ 關鍵），
 // 下層依分類分支歸納（魚骨邊審邊長）。卡片可以在欄與欄、上層與下層之間拖曳。
 // 所有動作寫回同一份資料，表格、魚骨圖、矩陣與報告同步更新。
@@ -333,6 +334,7 @@ function DetailPanel({ project, state, paper, chunks, onClose, run }: { project:
   const lane = laneOf(r);
   const [note, setNoteText] = useState(r.note);
   const [del, setDel] = useState(false);
+  const toast=useToast();
   useEffect(() => setDel(false), [paper.id]);
   useEffect(() => setNoteText(r.note), [paper.id, r.note]);
   const tags = r.classificationVersion === state.taxonomy.version ? r.tags : [];
@@ -376,11 +378,12 @@ function DetailPanel({ project, state, paper, chunks, onClose, run }: { project:
         </section>
       )}
 
-      {(['abstract','dwpiAbstract','claims'] as const).map(field=>{
+      <section><h3>PDF 全文文字</h3><p className="small muted">可嘗試公開網址下載；若 Derwent 需要登入或禁止跨域讀取，請下載 PDF 再選檔。請確認檔案與本件公開號相同。</p><div className="row">{paper.patent?.pdfUrl&&<button className="btn small" onClick={()=>void run('取得 PDF 文字',async()=>{const n=await fetchPatentPdf(paper);toast('已擷取 '+n+' 頁文字');})}>從 PDF Copy 擷取文字</button>}<label className="btn small">匯入本機 PDF<input type="file" accept=".pdf,application/pdf" hidden onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void run('讀取 PDF',async()=>{const n=await attachPatentPdf(paper,await file.arrayBuffer());toast('已擷取 '+n+' 頁文字');});}}/></label></div><p className="small">{fieldSources(paper,chunks,['pdfText']).sources.length} 頁可供 AI 判讀</p></section>
+      {(['abstract','dwpiAbstract','claims','pdfText'] as const).map(field=>{
         const sources=fieldSources(paper,chunks,[field]).sources;
-        const label=field==='abstract'?'原始摘要':field==='dwpiAbstract'?'DWPI 摘要':'請求項 Claims';
+        const label=field==='abstract'?'原始摘要':field==='dwpiAbstract'?'DWPI 摘要':field==='pdfText'?'PDF 擷取原文':'請求項 Claims';
         return <section key={field}><h3>{label} <small className="muted">{sources.length?sources.reduce((n,c)=>n+c.text.length,0).toLocaleString()+' 字元':'未取得'}</small></h3>
-          {sources.length ? sources.map(c=><details key={c.sourceId} open={field!=='claims'}><summary>檢視原文</summary><p className="pc-abstract" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{c.text}</p></details>) : <p className="small muted">{field==='dwpiAbstract'?'需另外匯出 DWPI Abstract／Novelty／Use／Advantage；DWPI Title 不等於摘要。':'尚無此欄資料，可重新匯入包含此欄的 Excel。'}</p>}
+          {sources.length ? sources.map(c=><details key={c.sourceId} open={field!=='claims'&&field!=='pdfText'}><summary>檢視原文</summary><p className="pc-abstract" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{c.text}</p></details>) : <p className="small muted">{field==='dwpiAbstract'?'需另外匯出 DWPI Abstract／Novelty／Use／Advantage；DWPI Title 不等於摘要。':field==='pdfText'?'尚無 PDF 文字，請使用上方擷取或匯入功能。':'尚無此欄資料，可重新匯入包含此欄的 Excel。'}</p>}
         </section>;
       })}
 

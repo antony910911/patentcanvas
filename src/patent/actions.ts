@@ -1,7 +1,7 @@
 // 專利白板的資料操作：拖曳、AI 初審、分類字典與批次分類。全部寫回同一份 patentWorkspace，
 // 所以表格、魚骨圖、矩陣與報告會同步更新（PDF 第七節：同一份資料、五種檢視）。
 import { db } from '../db/db';
-import { addToPool, removeFromPool, upsertSourceResults, updateProject } from '../db/repo';
+import { addToPool, poolChunks, removeFromPool, upsertSourceResults, updateProject } from '../db/repo';
 import type { AIProvider } from '../ai/types';
 import type { Chunk, Paper, Project, SearchFilters } from '../domain/types';
 import { uid } from '../domain/types';
@@ -14,8 +14,8 @@ import {
   type Dimension, type Grade, type PatentReview, type PatentWorkspaceState, type ProfileItem, type Taxon,
 } from './model';
 import { combinedSuggestion, fieldSources, passKey, SCREEN_FIELDS, validateScreen, type ScreenField, type ScreenSuggestion } from './screen';
-import { parsePatentCsv } from './importCsv';
-import { readXlsxAsCsv } from './xlsxImport';
+import { parsePatentCsv, parsePatentRows, type ImportedPatent } from './importCsv';
+import { readXlsxRows } from './xlsxImport';
 import { validateQueryPlan, type QueryPlan } from './query';
 
 export async function saveWorkspace(projectId: string, fn: (v: PatentWorkspaceState) => PatentWorkspaceState) {
@@ -123,7 +123,7 @@ export async function screenBatch(project: Project, provider: AIProvider, papers
   const scopeText = [project.aim ?? '', profileText(s) && '自身技術輪廓：' + profileText(s)].filter(Boolean).join('\n');
   const fieldNames = fields.map((f) => SCREEN_FIELDS.find((x) => x.id === f)?.label ?? f);
   let model = '';
-  const batchSize = fields.includes('claims') ? 1 : 5;
+  const batchSize = fields.includes('claims') || fields.includes('pdfText') ? 1 : 5;
   for (let i = 0; i < inputs.length; i += batchSize) {
     const batch = inputs.slice(i, i + batchSize);
     onProgress('AI 判讀（' + fieldNames.join('＋') + '）' + (i + 1) + '–' + Math.min(i + batchSize, inputs.length) + ' / ' + inputs.length);
@@ -224,8 +224,7 @@ export async function searchEpo(project: Project, topic: string, query: string, 
   return { added: result.paperIds.length, total: result.totals.epo };
 }
 
-export async function importPatentText(projectId: string, text: string, source: string) {
-  const records = parsePatentCsv(text, source);
+async function saveImportedPatents(projectId:string,records:ImportedPatent[]){
   const ids = await upsertSourceResults(records.map((x) => x.result));
   await addToPool(projectId, ids);
   await saveWorkspace(projectId, (v) => {
@@ -236,9 +235,25 @@ export async function importPatentText(projectId: string, text: string, source: 
   return records.length;
 }
 
-export async function importPatentFile(projectId: string, file: File, source: string) {
-  const workbook = file.name.toLowerCase().endsWith('.xlsx') ? await readXlsxAsCsv(await file.arrayBuffer(), '') : null;
-  return importPatentText(projectId, workbook?.csv ?? await file.text(), source);
+export async function importPatentText(projectId:string,text:string,source:string){
+  return saveImportedPatents(projectId,parsePatentCsv(text,source));
 }
+
+export async function importPatentFile(projectId: string, file: File, source: string, onReport?:(report:ImportReport)=>void) {
+  const records=file.name.toLowerCase().endsWith('.xlsx')
+    ? parsePatentRows((await readXlsxRows(await file.arrayBuffer())).rows,source)
+    : parsePatentCsv(await file.text(),source);
+  const n=await saveImportedPatents(projectId,records);
+  if(onReport){
+    const latest=await db.projects.get(projectId);
+    const {papers,chunks}=await poolChunks(projectId,latest!.currentPoolVersion);
+    const imported=new Set(records.map(r=>publicationKey(r.result.paper as Paper)));
+    const mine=papers.filter(p=>imported.has(publicationKey(p)));
+    const count=(field:ScreenField)=>mine.filter(p=>fieldSources(p,chunks,[field]).sources.length>0).length;
+    onReport({total:mine.length,abstract:count('abstract'),dwpiAbstract:count('dwpiAbstract'),claims:count('claims'),pdf:mine.filter(p=>p.patent?.pdfUrl).length});
+  }
+  return n;
+}
+export interface ImportReport{total:number;abstract:number;dwpiAbstract:number;claims:number;pdf:number}
 
 export type { Taxon };
