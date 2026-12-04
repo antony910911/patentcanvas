@@ -101,6 +101,8 @@ export interface PatentInfo {
   importSource?: string;
   /** 匯入檔提供的原文 PDF 連結（例如 Derwent Innovation 的 PDF Copy 欄） */
   pdfUrl?: string;
+  /** 匯入檔裡公開號的超連結（例如連回 Derwent Innovation 的該件專利） */
+  sourceUrl?: string;
 }
 
 export type Section =

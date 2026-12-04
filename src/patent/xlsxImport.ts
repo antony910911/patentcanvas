@@ -68,7 +68,13 @@ export function worksheetRows(files:Map<string,string>,wantedSheet=''):{sheet:st
   const dense=Array.from({length:row.length},(_,i)=>row[i]??'');
   if(dense.some(v=>v.trim()))rows.push(dense);
  }
+ // 跳過說明列（DI 第一列是「Patent Export, 日期」），從含公開號欄名的那一列開始
+ const start=Math.max(0,rows.slice(0,10).findIndex(r=>r.some(c=>/^(publication(number|no)?(original)?|公開號|公開編號|專利公開號|公告號|專利號)$/.test(normalize(c)))));
+ if(start>0){rows.splice(0,start);hl.splice(0,start);}
  const header=rows[0]??[];
+ // 一般欄位（例如公開號）的儲存格超連結：另外加一欄「欄名 Link」，不覆蓋原本的值
+ const extra=header.map((h,j)=>!linkHeader(h??'')&&hl.some((x,ri)=>ri>0&&x?.[j])?j:-1).filter(j=>j>=0);
+ for(const j of extra){const n=header.length;header[n]=header[j].trim()+' Link';rows.forEach((r,ri)=>{if(ri)r[n]=hl[ri]?.[j]??'';});}
  rows.forEach((r,ri)=>{if(!ri)return;for(let i=0;i<header.length;i++){if(dateHeaders.has(normalize(header[i])))r[i]=excelDate(r[i]??'',year1904);if(linkHeader(header[i]??'')&&hl[ri]?.[i]&&!httpUrl(r[i]))r[i]=hl[ri][i];}});
  return {sheet:sheet.getAttribute('name')??'',rows};
 }
