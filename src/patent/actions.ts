@@ -123,9 +123,10 @@ export async function screenBatch(project: Project, provider: AIProvider, papers
   const scopeText = [project.aim ?? '', profileText(s) && '自身技術輪廓：' + profileText(s)].filter(Boolean).join('\n');
   const fieldNames = fields.map((f) => SCREEN_FIELDS.find((x) => x.id === f)?.label ?? f);
   let model = '';
-  for (let i = 0; i < inputs.length; i += 5) {
-    const batch = inputs.slice(i, i + 5);
-    onProgress('AI 判讀（' + fieldNames.join('＋') + '）' + (i + 1) + '–' + Math.min(i + 5, inputs.length) + ' / ' + inputs.length);
+  const batchSize = fields.includes('claims') ? 1 : 5;
+  for (let i = 0; i < inputs.length; i += batchSize) {
+    const batch = inputs.slice(i, i + batchSize);
+    onProgress('AI 判讀（' + fieldNames.join('＋') + '）' + (i + 1) + '–' + Math.min(i + batchSize, inputs.length) + ' / ' + inputs.length);
     const result = await runAI(provider, project.id, { task: 'patent_screen', input: { topic: project.topic || project.name, scope: scopeText, fields: fieldNames, documents: batch }, validate: (v) => validateScreen(v, batch) });
     model = result.model;
     await saveWorkspace(project.id, (v) => {

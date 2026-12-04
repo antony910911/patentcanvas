@@ -139,7 +139,7 @@ export function ImportStep({ project, count, onDone, onBack }: { project: Projec
   const [drag, setDrag] = useState(false);
   const importFile = (f: File) => run('匯入中', async () => {
     const n = await importPatentFile(project.id, f, source.trim() || f.name);
-    toast('已匯入 ' + n + ' 件專利，每件一張便利貼，放在「待審」欄');
+    toast('已處理 ' + n + ' 件專利；新專利加入待審，既有專利補充欄位並保留審閱。');
     onDone();
   });
   return (
@@ -147,7 +147,7 @@ export function ImportStep({ project, count, onDone, onBack }: { project: Projec
       <section className="ph-card">
         <div className="ph-step-no">②</div>
         <h2>匯入 Derwent Innovation 的 Excel</h2>
-        <p className="muted">一列一件專利，匯入後每件就是白板上的一張便利貼。依公開號自動去重，所以分批匯出、重複匯入都沒關係。{count > 0 && <> 目前已有 <b>{count}</b> 件。</>}</p>
+        <p className="muted">一列一件專利，匯入後每件就是白板上的一張便利貼。依公開號自動去重，重複匯入會補充摘要、DWPI 摘要與請求項，不新增重複卡片，也保留人工審閱。{count > 0 && <> 目前已有 <b>{count}</b> 件。</>}</p>
         <label className="field"><span>這批資料的來源（會記在每件專利上）</span><input type="text" value={source} onChange={(e) => setSource(e.target.value)} /></label>
         <label className={'ph-drop' + (drag ? ' over' : '') + (busy ? ' busy' : '')}
           onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}

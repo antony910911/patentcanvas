@@ -38,15 +38,24 @@ export const SCREEN_FIELDS: { id: ScreenField; label: string; hint: string }[] =
 export const passKey = (fields: ScreenField[]) => [...fields].sort().join('+');
 export const passLabel = (key: string) => key.split('+').map((k) => SCREEN_FIELDS.find((f) => f.id === k)?.label ?? ({ title: '標題', abstract: '標題＋摘要', claims: '請求項' } as Record<string, string>)[k] ?? k).join('＋');
 
+// 同一公開號可能重匯多次。保留歷史 chunk 供既有引文使用，判讀使用最新匯入版本。
+export function latestImported(chunks: Chunk[], marker: string): Chunk | undefined {
+  return chunks.filter(c=>c.xmlParagraphId===marker).sort((a,b)=>b.ordinal-a.ordinal)[0];
+}
+
 export function fieldSources(p: Paper, chunks: Chunk[], fields: ScreenField[], normalizedTitle?: string) {
   const mine = chunks.filter((c) => c.paperId === p.id);
   const src: { sourceId: string; text: string }[] = [];
   const has = (f: ScreenField) => fields.includes(f);
   if (has('title') && p.title) src.push({ sourceId: 'title:' + p.id, text: p.title });
   if (has('dwpiTitle') && normalizedTitle) src.push({ sourceId: 'dwpititle:' + p.id, text: normalizedTitle });
-  if (has('abstract')) src.push(...mine.filter((c) => c.section === 'abstract' && c.xmlParagraphId !== 'imported-dwpi').slice(0, 3).map((c) => ({ sourceId: c.id, text: c.text.slice(0, 2500) })));
-  if (has('dwpiAbstract')) src.push(...mine.filter((c) => c.xmlParagraphId === 'imported-dwpi').slice(0, 2).map((c) => ({ sourceId: c.id, text: c.text.slice(0, 2500) })));
-  if (has('claims')) src.push(...mine.filter((c) => c.section === 'claims').slice(0, 15).map((c) => ({ sourceId: c.id, text: c.text.slice(0, 2500) })));
+  const original = latestImported(mine,'imported-abstract');
+  const dwpi = latestImported(mine,'imported-dwpi');
+  const claims = latestImported(mine,'imported-claims');
+  if (has('abstract')) src.push(...(original?[original]:mine.filter(c=>c.section==='abstract'&&c.xmlParagraphId!=='imported-dwpi').slice(0,3)).map(c=>({sourceId:c.id,text:c.text})));
+  if (has('dwpiAbstract') && dwpi) src.push({sourceId:dwpi.id,text:dwpi.text});
+  // Excel Claims 一格可能有數萬字，不能只取前 2500 字；以單件批次送 AI。
+  if (has('claims')) src.push(...(claims?[claims]:mine.filter(c=>c.section==='claims').slice(0,15)).map(c=>({sourceId:c.id,text:c.text})));
   if (has('classes') && (p.patent?.ipc?.length || p.patent?.cpc?.length)) src.push({ sourceId: 'classes:' + p.id, text: ['IPC: ' + (p.patent?.ipc ?? []).join(', '), 'CPC: ' + (p.patent?.cpc ?? []).join(', ')].join('\n') });
   const stage: ScreenStage = has('claims') ? 'claims' : has('abstract') || has('dwpiAbstract') ? 'abstract' : 'title';
   return { paperId: p.id, publication: publicationKey(p), stage, sources: src };

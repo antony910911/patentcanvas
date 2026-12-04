@@ -65,15 +65,19 @@ export async function upsertSourceResults(results: SourceResult[]): Promise<ID[]
       existing = await db.papers.filter((p) => !p.isMock && p.year === r.paper.year && normTitle(p.title) === t).first();
     }
     if (existing) {
-      if(pat && existing.patent && r.paper.source==='epo'){
+      if(pat && existing.patent && (r.paper.source==='epo' || r.paper.source==='patent-import')){
         const old=existing.patent;
         const merged={...old,...pat, familyId:pat.familyId??old.familyId, applicants:pat.applicants.length?pat.applicants:old.applicants,inventors:pat.inventors.length?pat.inventors:old.inventors,ipc:pat.ipc?.length?pat.ipc:old.ipc,cpc:pat.cpc?.length?pat.cpc:old.cpc,pubDate:pat.pubDate??old.pubDate,applicationDate:pat.applicationDate??old.applicationDate,priorityDate:pat.priorityDate??old.priorityDate};
         const fresh:Chunk[]=[];const existingChunks=await db.chunks.where('paperId').equals(existing.id).toArray();
-        const hashes=new Set(existingChunks.map(c=>c.textHash));
-        for(const c of r.chunks){const hash=await sha256Hex(c.text);if(!hashes.has(hash)){hashes.add(hash);fresh.push({...c,id:uid(),paperId:existing.id,ordinal:existingChunks.length+fresh.length,textHash:hash});}}
+        // Excel 再匯入相同公開號時補上新欄位；不同來源類別即使文字相同也各自保存。
+        const keyOf=(c: Pick<Chunk,'section'|'xmlParagraphId'|'textHash'>)=>[c.section,c.xmlParagraphId?.startsWith('imported-')?c.xmlParagraphId:'',c.textHash].join('|');
+        const hashes=new Set(existingChunks.map(keyOf));
+        const nextOrdinal=existingChunks.reduce((max,c)=>Math.max(max,c.ordinal+1),0);
+        for(const c of r.chunks){const hash=await sha256Hex(c.text);const key=keyOf({...c,textHash:hash});if(!hashes.has(key)){hashes.add(key);fresh.push({...c,id:uid(),paperId:existing.id,ordinal:nextOrdinal+fresh.length,textHash:hash});}}
         const patch:Partial<Paper>={patent:merged,updatedAt:now()};
-        if(r.paper.title && !r.paper.title.startsWith('（無英文標題）'))patch.title=r.paper.title;
-        if(r.paper.abstract){patch.abstract=r.paper.abstract;if(existing.fullTextStatus==='none')patch.fullTextStatus='abstract_only';}
+        if(r.paper.title && !r.paper.title.startsWith('（無英文標題）') && !r.paper.title.startsWith('（僅匯入整理標題'))patch.title=r.paper.title;
+        const hasOriginal=r.chunks.some(c=>c.section==='abstract'&&c.xmlParagraphId!=='imported-dwpi');
+        if(r.paper.abstract&&(hasOriginal||!existing.abstract)){patch.abstract=r.paper.abstract;if(existing.fullTextStatus==='none')patch.fullTextStatus='abstract_only';}
         await db.transaction('rw',db.papers,db.chunks,async()=>{await db.papers.update(existing!.id,patch);await db.chunks.bulkAdd(fresh);});
       }
       ids.push(existing.id);
