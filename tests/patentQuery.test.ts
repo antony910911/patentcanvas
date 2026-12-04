@@ -68,3 +68,43 @@ describe('EPO 檢索', () => {
     expect(buildEpoQuery('ic=C02F11/04 and ta=biogas', { ...f, yearFrom: 2020 })).toBe('(ic=C02F11/04 and ta=biogas) and pd within "2020 ' + new Date().getFullYear() + '"');
   });
 });
+
+describe('實際 Derwent Innovation 匯出格式', () => {
+  const H = ['Publication Number', 'Title', 'Title - DWPI', 'Priority Date', 'Application Date', 'Publication Date', 'Dead/Alive', 'IPC - Current', 'IPC - Current - DWPI', 'Assignee/Applicant', 'Optimized Assignee', 'Ultimate Parent', 'PDF Copy', 'Item Number'];
+  const pad = (v: string) => '\r\n' + v + '\r\n';
+  it('跳過第一列說明、去掉儲存格前後換行、認得 TW 新型、IPC 與申請人格式', () => {
+    const q = (v: string) => '"' + pad(v).replaceAll('"', '""') + '"';
+    const csv = [
+      [q('Patent Export, 2026-12-04'), '', q('Search results for: CTB=(x)')].join(','),
+      H.map(q).join(','),
+      ['ZZ1234567B', 'Waste system | 系統', 'Waste processing system comprises sensor', '2024-03-20', '2024-03-20', '2024-06-04', 'Alive', 'C12M0001107 | C02F001104', 'C02F001104', 'Example Academy,CN', 'EXAMPLE ACAD', 'EXAMPLE ACAD', '', '1'].map(q).join(','),
+      ['TWM123456U', 'Control system', 'Control system for digester', '2018-01-02', '2018-01-02', '2018-08-01', 'Dead', 'G05B001902', '', 'Someone Lin,TW', '', '', '', '2'].map(q).join(','),
+    ].join('\r\n');
+    const rows = parsePatentCsv(csv, 'DI');
+    expect(rows).toHaveLength(2);
+    const a = rows[0].result.paper.patent!;
+    expect(a).toMatchObject({ country: 'ZZ', number: '1234567', kind: 'B', pubDate: '2024-06-04', priorityDate: '2024-03-20', applicants: ['EXAMPLE ACAD'], ipc: ['C12M1/107', 'C02F11/04'] });
+    expect(rows[0].reviewedTitle).toBe('Waste processing system comprises sensor');
+    expect(rows[1].result.paper.patent).toMatchObject({ country: 'TW', number: 'M123456', kind: 'U', applicants: ['Someone Lin'] });
+  });
+  it('XLSX：說明列在上、公開號儲存格的超連結存成 DI 連結', () => {
+    const R = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+    const c = (ref: string, v: string) => `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${pad(v)}</t></is></c>`;
+    const files = new Map<string, string>([
+      ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ${R}><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`],
+      ['xl/_rels/workbook.xml.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>'],
+      ['xl/worksheets/sheet1.xml', `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ${R}><sheetData>`
+        + `<row r="1">${c('A1', 'Patent Export, 2026-12-04')}${c('C1', 'Search results for: x')}</row>`
+        + `<row r="2">${c('A2', 'Publication Number')}${c('B2', 'Title')}${c('C2', 'PDF Copy')}</row>`
+        + `<row r="3">${c('A3', 'ZZ1234567B')}${c('B3', 'Waste system')}${c('C3', '')}</row>`
+        + `</sheetData><hyperlinks><hyperlink ref="A3" r:id="rIdLA3"/></hyperlinks></worksheet>`],
+      ['xl/worksheets/_rels/sheet1.xml.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdLA3" Type="hyperlink" Target="https://example.com/di?data=abc" TargetMode="External"/></Relationships>'],
+    ]);
+    const { rows } = worksheetRows(files);
+    expect(rows[0].map((x) => x.trim())).toEqual(['Publication Number', 'Title', 'PDF Copy', 'Publication Number Link']);
+    const csv = rows.map((r) => Array.from(r, (v) => '"' + (v ?? '').replaceAll('"', '""') + '"').join(',')).join('\n');
+    const p = parsePatentCsv(csv, 'DI')[0].result.paper.patent!;
+    expect(p.sourceUrl).toBe('https://example.com/di?data=abc');
+    expect(p.pdfUrl).toBeUndefined();
+  });
+});

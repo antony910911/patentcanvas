@@ -341,6 +341,7 @@ function DetailPanel({ project, state, paper, onClose, run }: { project: Project
         <span className="badge">{publicationKey(paper)}</span>
         <span className="spacer" />
         {paper.patent?.pdfUrl && <a className="btn small" href={paper.patent.pdfUrl} target="_blank" rel="noreferrer">📄 PDF</a>}
+        {paper.patent?.sourceUrl && <a className="btn small ghost" href={paper.patent.sourceUrl} target="_blank" rel="noreferrer" title="匯入檔裡公開號的連結（Derwent Innovation 需要登入）">DI ↗</a>}
         <a className="btn small ghost" href={espacenetUrl(paper.patent!)} target="_blank" rel="noreferrer">Espacenet ↗</a>
         <button className="btn small ghost" onClick={onClose} aria-label="關閉">✕</button>
       </header>
@@ -375,7 +376,7 @@ function DetailPanel({ project, state, paper, onClose, run }: { project: Project
       )}
 
       {paper.abstract && <section><h3>摘要</h3><p className="pc-abstract">{paper.abstract}</p></section>}
-      {!paper.abstract && <p className="small warn-text">只有標題，沒有摘要或內文。判斷前請開 PDF 或到 Espacenet 看原文。</p>}
+      {!paper.abstract && <p className="small warn-text">只有標題，沒有摘要或內文。判斷前請開 PDF、DI 或 Espacenet 看原文；下次從 DI 匯出時勾選 Abstract 或 DWPI Abstract，AI 判讀會準很多。</p>}
 
       {state.taxonomy.nodes.length > 0 && (
         <section>
