@@ -5,12 +5,17 @@ import { VitePWA } from 'vite-plugin-pwa';
 const BUILD = `${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC${process.env.GITHUB_SHA ? ' · ' + process.env.GITHUB_SHA.slice(0, 7) : ''}`;
 
 export default defineConfig({
-  base: './',
+  base: '/',
   define: { __BUILD__: JSON.stringify(BUILD) },
   plugins: [
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      workbox: {
+        globPatterns: ['**/*.{js,mjs,css,html,svg,webmanifest}'],
+        navigateFallbackDenylist: [/^\/api\//, /^\/assets\//],
+        cleanupOutdatedCaches: true,
+      },
       includeAssets: ['icon.svg'],
       manifest: {
         name: 'Patent Canvas',
